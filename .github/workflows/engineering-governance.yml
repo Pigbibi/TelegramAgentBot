@@ -19,7 +19,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Scan added commits
-        uses: Pigbibi/PrGovernance/pr-governance@5f42fa896c18a2b2829c22f6cceb91cf245ba4d3
+        uses: Pigbibi/PrGovernance/pr-governance@33fa2dbcca68d6d9a9f583c2adb42eb92772454b
         with:
           mode: scan
 
