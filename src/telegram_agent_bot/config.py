@@ -553,7 +553,7 @@ class Config:
             "AI_TRANSCRIPTION_GOOGLE_API_KEY", ""
         )
         self.transcription_google_model: str = os.getenv(
-            "AI_TRANSCRIPTION_GOOGLE_MODEL", "gemini-2.0-flash-lite"
+            "AI_TRANSCRIPTION_GOOGLE_MODEL", "gemini-flash-lite-latest"
         )
 
         # Scrub sensitive vars from os.environ so child processes never inherit them.
