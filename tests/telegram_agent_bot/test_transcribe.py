@@ -26,7 +26,7 @@ def mock_config():
         cfg.transcription_openai_base_url = "https://api.openai.com/v1"
         cfg.transcription_openai_model = "gpt-4o-transcribe"
         cfg.transcription_google_api_key = ""
-        cfg.transcription_google_model = "gemini-2.0-flash-lite"
+        cfg.transcription_google_model = "gemini-flash-lite-latest"
         yield cfg
 
 

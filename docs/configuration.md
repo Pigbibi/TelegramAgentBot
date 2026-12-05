@@ -148,7 +148,7 @@ avoid raising Telegram update concurrency without measuring memory usage.
 | `AI_TRANSCRIPTION_OPENAI_BASE_URL` | OpenAI API | OpenAI-compatible API base URL |
 | `AI_TRANSCRIPTION_OPENAI_MODEL` | `gpt-4o-transcribe` | OpenAI-compatible transcription model |
 | `AI_TRANSCRIPTION_GOOGLE_API_KEY` | unset | Google Gemini credential |
-| `AI_TRANSCRIPTION_GOOGLE_MODEL` | `gemini-2.0-flash-lite` | Gemini transcription model |
+| `AI_TRANSCRIPTION_GOOGLE_MODEL` | `gemini-flash-lite-latest` | Gemini transcription model |
 
 Provider API keys are removed from the process environment after configuration
 is loaded so child agent processes do not inherit them.
