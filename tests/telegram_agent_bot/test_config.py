@@ -400,7 +400,7 @@ class TestConfigTranscription:
         assert cfg.transcription_openai_base_url == "https://api.openai.com/v1"
         assert cfg.transcription_openai_model == "gpt-4o-transcribe"
         assert cfg.transcription_google_api_key == ""
-        assert cfg.transcription_google_model == "gemini-2.0-flash-lite"
+        assert cfg.transcription_google_model == "gemini-flash-lite-latest"
 
     def test_transcription_providers(self, monkeypatch):
         monkeypatch.setenv("AI_TRANSCRIPTION_PROVIDERS", "openai,google")
