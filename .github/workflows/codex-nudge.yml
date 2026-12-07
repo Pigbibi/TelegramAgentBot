@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Request
-        uses: CodeGovernanceLab/PrGovernance/pr-governance@5c4348e9d9ffbacf5526164a5be7f5c9f74fbfaf
+        uses: CodeGovernanceLab/PrGovernance/pr-governance@9d1d431b3f8cc3ce6fc648e9613c1da85bc79891
         env:
           GOVERNANCE_REVIEWERS_JSON: ${{ vars.GOVERNANCE_REVIEWERS_JSON }}
           GOVERNANCE_DISPATCH_MENTIONS_JSON: ${{ vars.GOVERNANCE_DISPATCH_MENTIONS_JSON }}
