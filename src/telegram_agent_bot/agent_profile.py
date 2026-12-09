@@ -8,7 +8,14 @@ AGENT_CODEX = "codex"
 AGENT_CLAUDE = "claude"
 AGENT_CLAUDE_OFFICIAL = "claudeofficial"
 AGENT_CURSOR = "cursor"
-SUPPORTED_AGENT_TYPES = (AGENT_CODEX, AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL, AGENT_CURSOR)
+AGENT_ANTIGRAVITY = "antigravity"
+SUPPORTED_AGENT_TYPES = (
+    AGENT_CODEX,
+    AGENT_CLAUDE,
+    AGENT_CLAUDE_OFFICIAL,
+    AGENT_CURSOR,
+    AGENT_ANTIGRAVITY,
+)
 
 EFFORT_LOW = "low"
 EFFORT_STANDARD = "medium"
@@ -43,6 +50,12 @@ DEFAULT_CLAUDE_EFFORTS = (
     EFFORT_MAX,
 )
 DEFAULT_CURSOR_EFFORTS: tuple[str, ...] = ()
+DEFAULT_ANTIGRAVITY_EFFORTS = (
+    EFFORT_LOW,
+    EFFORT_STANDARD,
+    EFFORT_DEEP,
+    EFFORT_MAX,
+)
 
 
 @dataclass(frozen=True)
@@ -55,6 +68,9 @@ class AgentCapabilities:
     supports_native_queue: bool
     supports_account_snapshots: bool
     plugin_command: str
+    cli_default_command: str = "codex"
+    resume_flag: str = "resume"
+    default_efforts: tuple[str, ...] = ()
     uses_claude_home: bool = False
     loads_claude_env: bool = False
 
@@ -67,6 +83,9 @@ _AGENT_CAPABILITIES = {
         supports_native_queue=True,
         supports_account_snapshots=True,
         plugin_command="plugins",
+        cli_default_command="codex",
+        resume_flag="resume",
+        default_efforts=DEFAULT_CODEX_EFFORTS,
     ),
     AGENT_CLAUDE: AgentCapabilities(
         supports_model_selection=True,
@@ -75,6 +94,9 @@ _AGENT_CAPABILITIES = {
         supports_native_queue=False,
         supports_account_snapshots=True,
         plugin_command="plugin",
+        cli_default_command="claude",
+        resume_flag="--resume",
+        default_efforts=DEFAULT_CLAUDE_EFFORTS,
         uses_claude_home=True,
         loads_claude_env=True,
     ),
@@ -85,6 +107,9 @@ _AGENT_CAPABILITIES = {
         supports_native_queue=False,
         supports_account_snapshots=True,
         plugin_command="plugin",
+        cli_default_command="claude",
+        resume_flag="--resume",
+        default_efforts=DEFAULT_CLAUDE_EFFORTS,
         uses_claude_home=True,
     ),
     AGENT_CURSOR: AgentCapabilities(
@@ -94,6 +119,20 @@ _AGENT_CAPABILITIES = {
         supports_native_queue=True,
         supports_account_snapshots=False,
         plugin_command="plugins",
+        cli_default_command="agent",
+        resume_flag="--resume",
+        default_efforts=DEFAULT_CURSOR_EFFORTS,
+    ),
+    AGENT_ANTIGRAVITY: AgentCapabilities(
+        supports_model_selection=True,
+        supports_fast_mode=False,
+        supports_native_steer=True,
+        supports_native_queue=True,
+        supports_account_snapshots=False,
+        plugin_command="plugin",
+        cli_default_command="agy",
+        resume_flag="--conversation",
+        default_efforts=DEFAULT_ANTIGRAVITY_EFFORTS,
     ),
 }
 
@@ -107,6 +146,8 @@ def normalize_agent_type(value: str | None, default: str = AGENT_CODEX) -> str:
         normalized = AGENT_CLAUDE_OFFICIAL
     elif normalized in {"cursoragent", "cursorcli"}:
         normalized = AGENT_CURSOR
+    elif normalized in {"agy", "antigravitycli", "googleantigravity"}:
+        normalized = AGENT_ANTIGRAVITY
     return normalized if normalized in SUPPORTED_AGENT_TYPES else default
 
 
@@ -135,6 +176,7 @@ def agent_display_name(agent_type: str) -> str:
         AGENT_CLAUDE: "Claude Code API",
         AGENT_CLAUDE_OFFICIAL: "Claude Code Official Subscription",
         AGENT_CURSOR: "Cursor Agent",
+        AGENT_ANTIGRAVITY: "Antigravity",
     }.get(normalize_agent_type(agent_type), "Codex")
 
 

@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from .utils import app_dir
 from .agent_profile import (
+    AGENT_ANTIGRAVITY,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
     AGENT_CODEX,
@@ -123,7 +124,7 @@ class Config:
                 "Expected comma-separated Telegram user IDs."
             ) from e
 
-        # Agent type: "codex" (default), "claude", or "cursor". Controls which CLI is launched,
+        # Agent type: "codex" (default), "claude", "cursor", or "antigravity". Controls which CLI is launched,
         # where transcripts are stored, and which update mechanism is used.
         raw_agent_type = os.getenv("TELEGRAM_AGENT_BOT_AGENT_TYPE", AGENT_CODEX)
         normalized_raw_agent_type = raw_agent_type.strip().lower().replace("-", "")
@@ -133,11 +134,15 @@ class Config:
             AGENT_CLAUDE,
             AGENT_CLAUDE_OFFICIAL,
             AGENT_CURSOR,
+            AGENT_ANTIGRAVITY,
             "claudecode",
             "claudeapp",
             "claudesubscription",
             "cursoragent",
             "cursorcli",
+            "agy",
+            "antigravitycli",
+            "googleantigravity",
         ):
             logger.warning(
                 "Unknown agent_type %r, falling back to 'codex'",
@@ -149,6 +154,7 @@ class Config:
             AGENT_CLAUDE: "Claude Code API",
             AGENT_CLAUDE_OFFICIAL: "Claude Code Official Subscription",
             AGENT_CURSOR: "Cursor Agent",
+            AGENT_ANTIGRAVITY: "Antigravity",
         }[self.agent_type]
 
         # Tmux session name/socket and window naming
@@ -199,12 +205,21 @@ class Config:
             self.codex_model = ""
         self.claude_command = os.getenv("TELEGRAM_AGENT_BOT_CLAUDE_COMMAND", "claude")
         self.cursor_command = os.getenv("TELEGRAM_AGENT_BOT_CURSOR_COMMAND", "agent")
+        self.antigravity_command = os.getenv(
+            "TELEGRAM_AGENT_BOT_ANTIGRAVITY_COMMAND", "agy"
+        )
         self.claude_default_permission_mode = _permission_mode_env(
             "TELEGRAM_AGENT_BOT_CLAUDE_DEFAULT_PERMISSION_MODE"
         )
         self.cursor_permission_mode = _permission_mode_env(
             "TELEGRAM_AGENT_BOT_CURSOR_PERMISSION_MODE"
         )
+        self.antigravity_permission_mode = _permission_mode_env(
+            "TELEGRAM_AGENT_BOT_ANTIGRAVITY_PERMISSION_MODE"
+        )
+        self.antigravity_model = os.getenv(
+            "TELEGRAM_AGENT_BOT_ANTIGRAVITY_MODEL", ""
+        ).strip()
         self.claude_model = os.getenv(
             "TELEGRAM_AGENT_BOT_CLAUDE_MODEL", "deepseek-v4-flash"
         ).strip()
@@ -220,12 +235,20 @@ class Config:
         self.claude_reasoning_effort = normalize_effort(
             os.getenv("TELEGRAM_AGENT_BOT_CLAUDE_REASONING_EFFORT", "high")
         )
+        self.antigravity_reasoning_effort = normalize_effort(
+            os.getenv(
+                "TELEGRAM_AGENT_BOT_ANTIGRAVITY_REASONING_EFFORT", EFFORT_STANDARD
+            )
+        )
         self.model_discovery_enabled = os.getenv(
             "TELEGRAM_AGENT_BOT_MODEL_DISCOVERY", "true"
         ).strip().lower() not in {"0", "false", "no", "off"}
         self.codex_models_raw = os.getenv("TELEGRAM_AGENT_BOT_CODEX_MODELS", "")
         self.claude_models_raw = os.getenv("TELEGRAM_AGENT_BOT_CLAUDE_MODELS", "")
         self.cursor_models_raw = os.getenv("TELEGRAM_AGENT_BOT_CURSOR_MODELS", "")
+        self.antigravity_models_raw = os.getenv(
+            "TELEGRAM_AGENT_BOT_ANTIGRAVITY_MODELS", ""
+        )
         self.codex_models = self._parse_models(self.codex_models_raw, self.codex_model)
         self.codex_model_efforts: dict[str, tuple[str, ...]] = {}
         self.codex_model_default_efforts: dict[str, str] = {}
@@ -233,6 +256,9 @@ class Config:
             self.claude_models_raw, self.claude_model
         )
         self.cursor_models = self._parse_models(self.cursor_models_raw, "")
+        self.antigravity_models = self._parse_models(
+            self.antigravity_models_raw, self.antigravity_model
+        )
         self.codex_bypass_hook_trust = (
             os.getenv("TELEGRAM_AGENT_BOT_CODEX_BYPASS_HOOK_TRUST", "").lower()
             == "true"
@@ -271,6 +297,8 @@ class Config:
             self.codex_projects_path = Path(custom_projects_path)
         elif self.agent_type in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL}:
             self.codex_projects_path = Path.home() / ".claude" / "projects"
+        elif self.agent_type == AGENT_ANTIGRAVITY:
+            self.codex_projects_path = Path.home() / ".gemini" / "antigravity" / "brain"
         elif codex_home:
             self.codex_projects_path = Path(codex_home)
         else:

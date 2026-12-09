@@ -107,9 +107,9 @@ def _output_mode_keyboard(mode: str) -> InlineKeyboardMarkup:
 def _output_mode_text(mode: str) -> str:
     normalized = _b("normalize_output_mode", normalize_output_mode)(mode)
     if normalized == _b("OUTPUT_MODE_CLEAN", OUTPUT_MODE_CLEAN):
-        detail = "只显示最终回答、错误和必要的交互确认。"
+        detail = "Show final answers, errors, and required interactive prompts only."
     else:
-        detail = "额外显示公开工具摘要；模型 reasoning 始终隐藏。"
+        detail = "Also show public tool summaries; model reasoning always stays hidden."
     return f"Output mode: *{_b('output_mode_label', output_mode_label)(normalized)}*\n\n{detail}"
 
 

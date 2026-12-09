@@ -5,6 +5,7 @@ from __future__ import annotations
 from telegram import User
 
 from telegram_agent_bot._bot_shared import (
+    AGENT_ANTIGRAVITY,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
     AGENT_CODEX,
@@ -1054,6 +1055,8 @@ async def _create_and_bind_window(
         }
         else _b("config", config).codex_reasoning_effort
         if normalized_agent == _b("AGENT_CODEX", AGENT_CODEX)
+        else getattr(_b("config", config), "antigravity_reasoning_effort", "medium")
+        if normalized_agent == _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY)
         else ""
     )
     profile = _b("AgentProfile", AgentProfile)(
@@ -1065,7 +1068,11 @@ async def _create_and_bind_window(
     )
     launch_account = (
         None
-        if profile.agent_type == _b("AGENT_CURSOR", AGENT_CURSOR)
+        if profile.agent_type
+        in {
+            _b("AGENT_CURSOR", AGENT_CURSOR),
+            _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY),
+        }
         else account_name
         or _b("get_default_account_name", get_default_account_name)(profile.agent_type)
     )

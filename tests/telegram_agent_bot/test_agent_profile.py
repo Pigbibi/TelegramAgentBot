@@ -77,6 +77,7 @@ def test_cursor_picker_omits_unsupported_reasoning_and_fast_controls():
     assert [button.text for row in keyboard.inline_keyboard for button in row] == [
         "🔐 Permissions: Ask first",
         "✅ Create session",
+        "⬅️ Back",
         "Cancel",
     ]
     _picker_text, picker_keyboard = build_agent_picker()

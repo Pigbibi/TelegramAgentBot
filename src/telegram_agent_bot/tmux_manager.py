@@ -29,6 +29,7 @@ import libtmux
 
 from .account_manager import disable_codex_update_prompt, ensure_account_home
 from .agent_profile import (
+    AGENT_ANTIGRAVITY,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
     AGENT_CODEX,
@@ -76,6 +77,7 @@ _AGENT_PERMISSION_OPTIONS = {
         ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"),
     ),
     AGENT_CURSOR: ((), ("-f", "--force", "--yolo")),
+    AGENT_ANTIGRAVITY: (("--mode",), ("--dangerously-skip-permissions",)),
 }
 _SUBMIT_SETTLE_CHECKS = 8
 _SUBMIT_SETTLE_INTERVAL_SECONDS = 0.5
@@ -194,7 +196,7 @@ def _agent_command_for_launch(
 ) -> str:
     """Return the configured agent command with optional hook-trust bypass.
 
-    Supports Codex, Claude Code, and Cursor Agent CLIs.
+    Supports Codex, Claude Code, Cursor Agent, and Antigravity CLIs.
     """
     profile = profile or AgentProfile(agent_type=config.agent_type)
     codex_command = getattr(config, "codex_cli_command", config.codex_command)
@@ -202,13 +204,14 @@ def _agent_command_for_launch(
         AGENT_CLAUDE: config.claude_command,
         AGENT_CLAUDE_OFFICIAL: config.claude_command,
         AGENT_CURSOR: config.cursor_command,
+        AGENT_ANTIGRAVITY: getattr(config, "antigravity_command", "agy"),
     }.get(profile.agent_type, codex_command)
     cmd = command_override or configured_command
     cmd = _strip_agent_permission_options(cmd, profile.agent_type)
     if profile.model:
         cmd = f"{cmd} --model {shlex.quote(profile.model)}"
     if (
-        profile.agent_type in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL}
+        profile.agent_type in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL, AGENT_ANTIGRAVITY}
         and profile.reasoning_effort
     ):
         cmd = f"{cmd} --effort {shlex.quote(profile.reasoning_effort)}"
@@ -222,7 +225,11 @@ def _agent_command_for_launch(
         if profile.agent_type == AGENT_CODEX:
             if "--dangerously-bypass-approvals-and-sandbox" not in cmd.split():
                 cmd = f"{cmd} --dangerously-bypass-approvals-and-sandbox"
-        elif profile.agent_type in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL}:
+        elif profile.agent_type in {
+            AGENT_CLAUDE,
+            AGENT_CLAUDE_OFFICIAL,
+            AGENT_ANTIGRAVITY,
+        }:
             if "--dangerously-skip-permissions" not in cmd.split():
                 cmd = f"{cmd} --dangerously-skip-permissions"
         elif profile.agent_type == AGENT_CURSOR:
@@ -1060,7 +1067,8 @@ class TmuxManager:
         )
         command_override = (
             config.codex_command
-            if agent_type is None and profile.agent_type != AGENT_CURSOR
+            if agent_type is None
+            and profile.agent_type not in {AGENT_CURSOR, AGENT_ANTIGRAVITY}
             else None
         )
 
@@ -1110,14 +1118,10 @@ class TmuxManager:
                         if resume_session_id:
                             resume_target = _resume_target_id(resume_session_id)
                             resume_arg = shlex.quote(resume_target)
-                            if profile.agent_type in {
-                                AGENT_CLAUDE,
-                                AGENT_CLAUDE_OFFICIAL,
-                                AGENT_CURSOR,
-                            }:
-                                cmd = f"{cmd} --resume {resume_arg}"
-                            else:
-                                cmd = f"{cmd} resume {resume_arg}"
+                            resume_flag = agent_capabilities(
+                                profile.agent_type
+                            ).resume_flag
+                            cmd = f"{cmd} {resume_flag} {resume_arg}"
                         if account_name:
                             capabilities = agent_capabilities(profile.agent_type)
                             if not capabilities.supports_account_snapshots:

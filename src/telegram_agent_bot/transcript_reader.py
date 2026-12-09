@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 import aiofiles
 
@@ -64,16 +66,121 @@ def cursor_transcript_dir(cwd: str, *, root: Path | None = None) -> Path:
     return (root or cursor_projects_root()) / project_slug / "agent-transcripts"
 
 
+def antigravity_brain_roots() -> tuple[Path, ...]:
+    """Return candidate Antigravity brain directories containing transcripts."""
+    gemini_dir = Path.home() / ".gemini"
+    return (
+        gemini_dir / "antigravity" / "brain",
+        gemini_dir / "antigravity-cli" / "brain",
+    )
+
+
+def _decode_workspace_uri(raw: str) -> str:
+    """Convert a file:// URI or filesystem path into a plain path string."""
+    value = raw.strip()
+    if not value:
+        return ""
+    if value.startswith("file://"):
+        parsed = urlparse(value)
+        return unquote(parsed.path)
+    return value
+
+
+def _extract_workspace_paths(raw: str) -> list[str]:
+    """Parse workspace_uris from Antigravity conversation_summaries.db."""
+    text = (raw or "").strip()
+    if not text:
+        return []
+    candidates: list[str] = []
+    if text.startswith("["):
+        try:
+            loaded = json.loads(text)
+            if isinstance(loaded, list):
+                candidates = [str(item) for item in loaded if isinstance(item, str)]
+        except json.JSONDecodeError:
+            candidates = []
+    if not candidates:
+        candidates = [
+            part.strip() for part in re.split(r"[\n,;]+", text) if part.strip()
+        ]
+    paths: list[str] = []
+    for item in candidates:
+        decoded = _decode_workspace_uri(item)
+        if decoded:
+            paths.append(decoded)
+    return paths
+
+
+def read_antigravity_conversation_cwd(
+    conversation_id: str,
+    *,
+    brain_root: Path | None = None,
+) -> tuple[str, bool]:
+    """Return (cwd, is_subagent) for one Antigravity conversation from its DB."""
+    if not conversation_id:
+        return "", False
+    roots = (brain_root,) if brain_root is not None else antigravity_brain_roots()
+    for root in roots:
+        db_path = root.parent / "conversation_summaries.db"
+        if not db_path.is_file():
+            continue
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            row = conn.execute(
+                "SELECT workspace_uris, parent_conversation_id, nesting_depth "
+                "FROM conversation_summaries WHERE conversation_id = ?",
+                (conversation_id,),
+            ).fetchone()
+        except sqlite3.Error:
+            continue
+        finally:
+            if conn is not None:
+                conn.close()
+        if row is None:
+            continue
+        workspace_uris, parent_id, nesting_depth = row
+        is_subagent = bool(parent_id) or bool(nesting_depth and int(nesting_depth) > 0)
+        paths = _extract_workspace_paths(str(workspace_uris or ""))
+        return (paths[0] if paths else ""), is_subagent
+    return "", False
+
+
+def find_antigravity_session_file(
+    session_id: str,
+    *,
+    brain_roots: Iterable[Path] | None = None,
+) -> Path | None:
+    """Locate the Antigravity transcript.jsonl for a conversation ID."""
+    if not session_id:
+        return None
+    roots = tuple(brain_roots) if brain_roots is not None else antigravity_brain_roots()
+    for root in roots:
+        candidate = (
+            root / session_id / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def find_session_file(
     session_id: str,
     cwd: str,
     *,
     roots: Iterable[Path],
     cursor_root: Path | None = None,
+    antigravity_roots: Iterable[Path] | None = None,
 ) -> Path | None:
     """Locate the JSONL transcript file for session_id and cwd."""
     if not session_id or not cwd:
         return None
+    agy_candidate = find_antigravity_session_file(
+        session_id,
+        brain_roots=antigravity_roots,
+    )
+    if agy_candidate is not None:
+        return agy_candidate
     cursor_dir = cursor_transcript_dir(cwd, root=cursor_root)
     cursor_candidate = cursor_dir / session_id / f"{session_id}.jsonl"
     if cursor_candidate.exists():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from telegram_agent_bot._bot_shared import (
+    AGENT_ANTIGRAVITY,
     AGENT_AUTH_RECOVERY_MESSAGE,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
@@ -54,6 +55,7 @@ def _agent_command_name(agent_type: str, action: str) -> str:
         _b("AGENT_CLAUDE", AGENT_CLAUDE): "claude",
         _b("AGENT_CLAUDE_OFFICIAL", AGENT_CLAUDE_OFFICIAL): "claude",
         _b("AGENT_CURSOR", AGENT_CURSOR): "cursor",
+        _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY): "antigravity",
     }.get(agent_type, "codex")
     return f"/{prefix}{action}"
 
@@ -74,6 +76,8 @@ def _agent_login_executable(agent_type: str | None = None) -> str:
         command = _b("config", config).claude_command
     elif selected_agent == _b("AGENT_CURSOR", AGENT_CURSOR):
         command = _b("config", config).cursor_command
+    elif selected_agent == _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY):
+        command = getattr(_b("config", config), "antigravity_command", "agy")
     else:
         command = getattr(
             _b("config", config),
@@ -94,6 +98,7 @@ def _agent_login_executable(agent_type: str | None = None) -> str:
         _b("AGENT_CLAUDE", AGENT_CLAUDE): "claude",
         _b("AGENT_CLAUDE_OFFICIAL", AGENT_CLAUDE_OFFICIAL): "claude",
         _b("AGENT_CURSOR", AGENT_CURSOR): "agent",
+        _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY): "agy",
     }.get(selected_agent, "codex")
     return _b("shutil", shutil).which(default) or default
 
@@ -366,6 +371,15 @@ async def _agent_login_command(
 
     selected_agent = _b("_requested_agent_type", _requested_agent_type)(agent_type)
     args = context.args or []
+    if selected_agent == _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY):
+        await _b("safe_reply", safe_reply)(
+            update.message,
+            "Antigravity CLI authenticates interactively on first launch. "
+            "Run `agy` once on the host to complete sign-in (or configure "
+            '`GEMINI_API_KEY` with `modelProvider: "gemini"` in '
+            "`~/.gemini/antigravity-cli/settings.json`).",
+        )
+        return
     if selected_agent == _b("AGENT_CURSOR", AGENT_CURSOR):
         if args:
             await _b("safe_reply", safe_reply)(update.message, "Usage: /cursorlogin")
@@ -449,6 +463,14 @@ async def cursor_login_command(
     )
 
 
+async def antigravity_login_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    await _b("_agent_login_command", _agent_login_command)(
+        update, context, _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY)
+    )
+
+
 async def _agent_account_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE, agent_type: str | None = None
 ) -> None:
@@ -465,6 +487,13 @@ async def _agent_account_command(
             update.message,
             "Cursor Agent account snapshots are not supported. Use /cursorlogin "
             "to authenticate the service user's Cursor CLI account.",
+        )
+        return
+    if selected_agent == _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY):
+        await _b("safe_reply", safe_reply)(
+            update.message,
+            "Antigravity account snapshots are not supported. Run `agy` once "
+            "on the host to authenticate the service user's Antigravity account.",
         )
         return
     args = context.args or []
