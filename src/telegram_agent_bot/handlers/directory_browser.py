@@ -23,14 +23,12 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from ..backends.browser import BrowserRoot, DirectoryListing
 from ..agent_profile import (
+    AGENT_ANTIGRAVITY,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
     AGENT_CODEX,
     AGENT_CURSOR,
     AgentProfile,
-    DEFAULT_CLAUDE_EFFORTS,
-    DEFAULT_CODEX_EFFORTS,
-    DEFAULT_CURSOR_EFFORTS,
     agent_capabilities,
     agent_display_name,
     effort_display_label,
@@ -50,12 +48,14 @@ from .callback_data import (
     CB_SESSION_NEW,
     CB_SESSION_SELECT,
     CB_PROFILE_AGENT,
+    CB_PROFILE_BACK,
     CB_PROFILE_CANCEL,
     CB_PROFILE_CONFIRM,
     CB_PROFILE_EFFORT,
     CB_PROFILE_FAST,
     CB_PROFILE_MODEL,
     CB_PROFILE_PERMISSION,
+    CB_PROFILE_REPEAT,
     CB_WIN_BIND,
     CB_WIN_CANCEL,
     CB_WIN_NEW,
@@ -88,6 +88,7 @@ PROFILE_EFFORT_KEY = "profile_effort"
 PROFILE_FAST_MODE_KEY = "profile_fast_mode"
 PROFILE_PERMISSION_MODE_KEY = "profile_permission_mode"
 PROFILE_MODELS_KEY = "profile_models"
+LAST_PROFILE_KEY = "last_agent_profile"
 
 
 def clear_browse_state(user_data: dict | None) -> None:
@@ -140,9 +141,24 @@ def clear_profile_picker_state(user_data: dict | None) -> None:
             user_data.pop(key, None)
 
 
-def build_agent_picker() -> tuple[str, InlineKeyboardMarkup]:
+def build_agent_picker(
+    last_profile: AgentProfile | None = None,
+) -> tuple[str, InlineKeyboardMarkup]:
     """Build the first step of the per-topic agent picker."""
-    keyboard = InlineKeyboardMarkup(
+    rows: list[list[InlineKeyboardButton]] = []
+    if last_profile is not None:
+        summary_model = last_profile.model or "default"
+        if len(summary_model) > 16:
+            summary_model = summary_model[:15] + "…"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    f"⚡ Repeat: {last_profile.display_name} · {summary_model}",
+                    callback_data=CB_PROFILE_REPEAT,
+                )
+            ]
+        )
+    rows.extend(
         [
             [
                 InlineKeyboardButton(
@@ -163,9 +179,16 @@ def build_agent_picker() -> tuple[str, InlineKeyboardMarkup]:
                     callback_data=f"{CB_PROFILE_AGENT}{AGENT_CLAUDE_OFFICIAL}",
                 ),
             ],
+            [
+                InlineKeyboardButton(
+                    "🟠 Antigravity",
+                    callback_data=f"{CB_PROFILE_AGENT}{AGENT_ANTIGRAVITY}",
+                ),
+            ],
             [InlineKeyboardButton("Cancel", callback_data=CB_PROFILE_CANCEL)],
         ]
     )
+    keyboard = InlineKeyboardMarkup(rows)
     return "*Choose Agent*\n\nSelect the AI runtime for this Telegram topic.", keyboard
 
 
@@ -177,17 +200,20 @@ def build_profile_picker(
     """Build model and reasoning-effort controls for a selected agent."""
     capabilities = agent_capabilities(profile.agent_type)
     model_label = profile.model or "CLI default"
+    effort_options = tuple(
+        (value, effort_display_label(value))
+        for value in (
+            effort_values if effort_values is not None else capabilities.default_efforts
+        )
+    )
     lines = [
         f"*{agent_display_name(profile.agent_type)} settings*",
         f"Model: `{model_label}`",
     ]
+    if effort_options:
+        lines.append(f"Reasoning: `{profile.effort_label}`")
     if capabilities.supports_fast_mode:
-        lines.extend(
-            [
-                f"Reasoning: `{profile.effort_label}`",
-                f"Fast mode: `{profile.fast_label}`",
-            ]
-        )
+        lines.append(f"Fast mode: `{profile.fast_label}`")
     lines.append(f"Permissions: `{profile.permission_label}`")
     if profile.permission_mode == "full":
         lines.append(
@@ -195,36 +221,26 @@ def build_profile_picker(
         )
     lines.append("\nChoose model and settings, then create:")
     buttons: list[list[InlineKeyboardButton]] = []
-    for index, model in enumerate(models):
-        label = model[:22] + "…" if len(model) > 23 else model
-        prefix = "✅ " if model == profile.model else ""
-        buttons.append(
-            [
+    if models:
+        model_buttons: list[InlineKeyboardButton] = []
+        for index, model in enumerate(models):
+            label = model[:18] + "…" if len(model) > 19 else model
+            prefix = "✅ " if model == profile.model else ""
+            model_buttons.append(
                 InlineKeyboardButton(
                     f"{prefix}{label}", callback_data=f"{CB_PROFILE_MODEL}{index}"
                 )
-            ]
-        )
-
-    effort_options = tuple(
-        (
-            value,
-            effort_display_label(value),
-        )
-        for value in (
-            effort_values
-            if effort_values is not None
-            else (
-                DEFAULT_CLAUDE_EFFORTS
-                if profile.agent_type in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL}
-                else (
-                    DEFAULT_CURSOR_EFFORTS
-                    if profile.agent_type == AGENT_CURSOR
-                    else DEFAULT_CODEX_EFFORTS
-                )
+            )
+        default_prefix = "✅ " if not profile.model else ""
+        model_buttons.append(
+            InlineKeyboardButton(
+                f"{default_prefix}CLI default",
+                callback_data=f"{CB_PROFILE_MODEL}default",
             )
         )
-    )
+        for index in range(0, len(model_buttons), 2):
+            buttons.append(model_buttons[index : index + 2])
+
     for index in range(0, len(effort_options), 2):
         buttons.append(
             [
@@ -261,7 +277,12 @@ def build_profile_picker(
     buttons.append(
         [InlineKeyboardButton("✅ Create session", callback_data=CB_PROFILE_CONFIRM)]
     )
-    buttons.append([InlineKeyboardButton("Cancel", callback_data=CB_PROFILE_CANCEL)])
+    buttons.append(
+        [
+            InlineKeyboardButton("⬅️ Back", callback_data=CB_PROFILE_BACK),
+            InlineKeyboardButton("Cancel", callback_data=CB_PROFILE_CANCEL),
+        ]
+    )
     return "\n".join(lines), InlineKeyboardMarkup(buttons)
 
 

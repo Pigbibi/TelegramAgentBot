@@ -15,7 +15,7 @@ from typing import Any, Awaitable, Callable
 
 import aiofiles
 
-from .agent_profile import AGENT_CURSOR, normalize_agent_type
+from .agent_profile import AGENT_ANTIGRAVITY, AGENT_CURSOR, normalize_agent_type
 from .account_manager import list_account_homes
 from .config import config
 from .handlers.delivery_errors import PermanentDeliveryError
@@ -29,6 +29,10 @@ from .session import (
 )
 from .tmux_manager import tmux_manager
 from .transcript_parser import PendingToolInfo, TranscriptParser
+from .transcript_reader import (
+    antigravity_brain_roots,
+    read_antigravity_conversation_cwd,
+)
 from .utils import is_subagent_transcript, read_cwd_from_jsonl
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,7 @@ _DISPATCH_RETRY_INITIAL_SECONDS = 15.0
 _DISPATCH_RETRY_MAX_SECONDS = 300.0
 _SESSION_DISCOVERY_INTERVAL_SECONDS = 5.0
 _CURSOR_PROJECTS_ROOT = _cursor_projects_root()
+_ANTIGRAVITY_BRAIN_ROOTS = antigravity_brain_roots()
 
 
 @dataclass
@@ -92,6 +97,7 @@ class SessionMonitor:
         self._file_cwds: dict[str, str] = {}
         self._session_file_cache: list[Path] | None = None
         self._session_file_cache_cwds: frozenset[str] | None = None
+        self._active_antigravity_cwds: set[str] = set()
         self._session_file_cache_refresh_after = 0.0
         self._deferred_state_updates: dict[str, TrackedSession] = {}
         self._dispatch_failure_counts: dict[str, int] = {}
@@ -157,12 +163,45 @@ class SessionMonitor:
             return False
         return len(relative.parts) == 4 and relative.parts[1] == "agent-transcripts"
 
+    @staticmethod
+    def _antigravity_transcript_parts(
+        file_path: Path,
+        *,
+        roots: tuple[Path, ...] | None = None,
+    ) -> tuple[Path, str] | None:
+        """Return (brain_root, conversation_id) when file_path is an Antigravity transcript."""
+        brain_roots = roots if roots is not None else _ANTIGRAVITY_BRAIN_ROOTS
+        for brain_root in brain_roots:
+            try:
+                relative = file_path.resolve().relative_to(brain_root.resolve())
+            except (OSError, ValueError):
+                continue
+            if (
+                len(relative.parts) == 4
+                and relative.parts[1] == ".system_generated"
+                and relative.parts[2] == "logs"
+                and relative.parts[3] == "transcript.jsonl"
+            ):
+                return brain_root, relative.parts[0]
+        return None
+
+    @classmethod
+    def _is_antigravity_transcript(
+        cls,
+        file_path: Path,
+        *,
+        roots: tuple[Path, ...] | None = None,
+    ) -> bool:
+        return cls._antigravity_transcript_parts(file_path, roots=roots) is not None
+
     @classmethod
     def _can_auto_bind_transcript(cls, file_path: Path) -> bool:
         """Avoid auto-binding unrelated local Codex history when accounts exist."""
         if is_subagent_transcript(file_path):
             return False
         if cls._is_cursor_transcript(file_path):
+            return True
+        if cls._is_antigravity_transcript(file_path):
             return True
         account_homes = list_account_homes()
         if not account_homes:
@@ -193,8 +232,8 @@ class SessionMonitor:
             cwds.add(self._normalize_path(window.cwd))
         return cwds
 
-    async def _get_active_cursor_cwds(self) -> set[str]:
-        """Return working directories owned by live Cursor Agent panes."""
+    async def _get_active_agent_cwds(self, target_agent_type: str) -> set[str]:
+        """Return working directories owned by live panes of one agent type."""
         from .session import session_manager
 
         cwds: set[str] = set()
@@ -206,9 +245,17 @@ class SessionMonitor:
             agent_type = normalize_agent_type(
                 getattr(state, "agent_type", "") or config.agent_type
             )
-            if agent_type == AGENT_CURSOR:
+            if agent_type == target_agent_type:
                 cwds.add(str(window.cwd))
         return cwds
+
+    async def _get_active_cursor_cwds(self) -> set[str]:
+        """Return working directories owned by live Cursor Agent panes."""
+        return await self._get_active_agent_cwds(AGENT_CURSOR)
+
+    async def _get_active_antigravity_cwds(self) -> set[str]:
+        """Return working directories owned by live Antigravity panes."""
+        return await self._get_active_agent_cwds(AGENT_ANTIGRAVITY)
 
     @staticmethod
     def _cursor_transcript_cwd(
@@ -246,13 +293,20 @@ class SessionMonitor:
             _cursor_transcript_dir(cwd, root=_CURSOR_PROJECTS_ROOT)
             for cwd in active_cursor_cwds
         )
+        if self._active_antigravity_cwds:
+            roots.extend(_ANTIGRAVITY_BRAIN_ROOTS)
 
         for base_path in roots:
             base_path = base_path.expanduser()
             if not base_path.exists():
                 continue
 
-            for jsonl_file in base_path.rglob("*.jsonl"):
+            if base_path in _ANTIGRAVITY_BRAIN_ROOTS:
+                candidates = base_path.glob("*/.system_generated/logs/transcript.jsonl")
+            else:
+                candidates = base_path.rglob("*.jsonl")
+
+            for jsonl_file in candidates:
                 if not jsonl_file.is_file():
                     continue
                 lower_name = jsonl_file.name.lower()
@@ -268,15 +322,18 @@ class SessionMonitor:
     def _get_session_files(self, active_cursor_cwds: set[str]) -> list[Path]:
         """Reuse transcript discovery results between bounded refreshes."""
         now = time.monotonic()
+        cache_key = frozenset(active_cursor_cwds) | frozenset(
+            f"agy:{cwd}" for cwd in self._active_antigravity_cwds
+        )
         if (
             self._session_file_cache is not None
-            and self._session_file_cache_cwds == frozenset(active_cursor_cwds)
+            and self._session_file_cache_cwds == cache_key
             and now < self._session_file_cache_refresh_after
         ):
             return self._session_file_cache
 
         self._session_file_cache = self._iter_session_files(active_cursor_cwds)
-        self._session_file_cache_cwds = frozenset(active_cursor_cwds)
+        self._session_file_cache_cwds = cache_key
         self._session_file_cache_refresh_after = (
             now + _SESSION_DISCOVERY_INTERVAL_SECONDS
         )
@@ -325,15 +382,32 @@ class SessionMonitor:
         """Scan transcripts whose cwd matches a live tmux window."""
         active_cwds = await self._get_active_cwds()
         active_cursor_cwds = await self._get_active_cursor_cwds()
+        self._active_antigravity_cwds = await self._get_active_antigravity_cwds()
         sessions: list[SessionInfo] = []
         present_paths: set[str] = set()
 
         for jsonl_file in self._get_session_files(active_cursor_cwds):
             file_key = str(jsonl_file)
             present_paths.add(file_key)
+            agy_parts = self._antigravity_transcript_parts(jsonl_file)
+            session_id = agy_parts[1] if agy_parts is not None else jsonl_file.stem
             file_cwd = self._file_cwds.get(file_key, "")
             if not file_cwd:
-                if self._is_cursor_transcript(jsonl_file):
+                if agy_parts is not None:
+                    brain_root, conv_id = agy_parts
+                    raw_cwd, is_subagent = await asyncio.to_thread(
+                        read_antigravity_conversation_cwd,
+                        conv_id,
+                        brain_root=brain_root,
+                    )
+                    if is_subagent:
+                        continue
+                    if not raw_cwd:
+                        raw_cwd = await asyncio.to_thread(
+                            read_cwd_from_jsonl,
+                            jsonl_file,
+                        )
+                elif self._is_cursor_transcript(jsonl_file):
                     raw_cwd = self._cursor_transcript_cwd(
                         jsonl_file,
                         active_cursor_cwds,
@@ -354,9 +428,7 @@ class SessionMonitor:
             if file_cwd not in active_cwds:
                 continue
             sessions.append(
-                SessionInfo(
-                    session_id=jsonl_file.stem, file_path=jsonl_file, cwd=file_cwd
-                )
+                SessionInfo(session_id=session_id, file_path=jsonl_file, cwd=file_cwd)
             )
 
         if len(self._file_cwds) > len(present_paths):

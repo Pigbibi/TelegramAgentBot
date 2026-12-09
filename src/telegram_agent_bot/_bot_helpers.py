@@ -22,6 +22,7 @@ from telegram_agent_bot._bot_shared import (
     HTTPXRequest,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    LAST_PROFILE_KEY,
     NetworkError,
     PENDING_THREAD_MEDIA_KEY,
     PROFILE_MODELS_KEY,
@@ -624,7 +625,19 @@ async def _show_agent_profile_picker(
     edit: bool = True,
 ) -> None:
     """Show the agent selector before a new topic creates a session."""
-    text, keyboard = _b("build_agent_picker", build_agent_picker)()
+    last_profile = (
+        context.user_data.get(_b("LAST_PROFILE_KEY", LAST_PROFILE_KEY))
+        if context.user_data
+        else None
+    )
+    if not isinstance(last_profile, _b("AgentProfile", AgentProfile)):
+        last_profile = None
+    picker_fn = _b("build_agent_picker", build_agent_picker)
+    text, keyboard = (
+        picker_fn(last_profile=last_profile)
+        if last_profile is not None
+        else picker_fn()
+    )
     if context.user_data is not None:
         context.user_data[_b("STATE_KEY", STATE_KEY)] = _b(
             "STATE_SELECTING_AGENT", STATE_SELECTING_AGENT

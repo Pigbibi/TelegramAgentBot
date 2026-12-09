@@ -319,6 +319,86 @@ class TranscriptParser:
         }
 
     @classmethod
+    def _extract_antigravity_user_text(cls, raw_content: str) -> str:
+        """Extract the user prompt from an Antigravity USER_INPUT record."""
+        match = re.search(
+            r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>",
+            raw_content,
+            re.DOTALL,
+        )
+        if match:
+            return match.group(1).strip()
+        return raw_content.strip()
+
+    @classmethod
+    def _normalize_antigravity_entry(cls, data: dict) -> dict | None:
+        """Normalize an Antigravity transcript.jsonl record into message shape."""
+        entry_type = data.get("type")
+        timestamp = data.get("created_at") or data.get("timestamp")
+        if entry_type == "USER_INPUT":
+            source = data.get("source")
+            if source and source != "USER_EXPLICIT":
+                return None
+            raw_content = data.get("content")
+            if not isinstance(raw_content, str):
+                return None
+            user_text = cls._extract_antigravity_user_text(raw_content)
+            if not user_text:
+                return None
+            return cls._build_message_entry(
+                role="user",
+                timestamp=timestamp,
+                content=user_text,
+            )
+
+        if entry_type == "PLANNER_RESPONSE":
+            blocks: list[dict[str, Any]] = []
+            thinking = data.get("thinking")
+            if isinstance(thinking, str) and thinking.strip():
+                blocks.append({"type": "thinking", "thinking": thinking.strip()})
+            tool_calls = data.get("tool_calls")
+            if isinstance(tool_calls, list):
+                for idx, call in enumerate(tool_calls):
+                    if not isinstance(call, dict):
+                        continue
+                    raw_name = call.get("name") or call.get("tool_name")
+                    if not isinstance(raw_name, str) or not raw_name:
+                        continue
+                    call_id = str(
+                        call.get("id")
+                        or call.get("call_id")
+                        or f"agy-tool-{data.get('step_index', 0)}-{idx}"
+                    )
+                    input_data = cls._load_function_arguments(
+                        call.get("arguments") or call.get("args") or call.get("input")
+                    )
+                    blocks.append(
+                        {
+                            "type": "tool_use",
+                            "id": call_id,
+                            "name": cls._display_tool_name(raw_name),
+                            "input": input_data,
+                        }
+                    )
+            response_text = data.get("content")
+            if not isinstance(response_text, str) or not response_text.strip():
+                response_text = data.get("response")
+            if isinstance(response_text, str) and response_text.strip():
+                blocks.append({"type": "text", "text": response_text.strip()})
+            if not blocks:
+                return None
+            return {
+                "type": "assistant",
+                "role": "assistant",
+                "timestamp": timestamp,
+                "message": {
+                    "role": "assistant",
+                    "content": blocks,
+                },
+            }
+        return None
+
+    @classmethod
     def parse_line(cls, line: str) -> dict | None:
         """Parse one JSONL line and normalize new Codex transcript formats."""
         try:
@@ -334,6 +414,9 @@ class TranscriptParser:
 
         if entry_type in ("assistant", "user"):
             return data
+
+        if entry_type in ("USER_INPUT", "PLANNER_RESPONSE"):
+            return cls._normalize_antigravity_entry(data)
 
         # Cursor Agent stores JSONL records with role/message fields instead
         # of Codex's top-level type field. Normalize the shared message shape.

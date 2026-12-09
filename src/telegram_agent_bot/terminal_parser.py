@@ -86,6 +86,7 @@ UI_PATTERNS: list[UIPattern] = [
         bottom=(
             re.compile(r"^\s*Esc to cancel", re.IGNORECASE),
             re.compile(r"^\s*enter to submit\s*\|\s*esc to cancel", re.IGNORECASE),
+            re.compile(r"^\s*.*\[y/n\]\s*$", re.IGNORECASE),
         ),
     ),
     UIPattern(

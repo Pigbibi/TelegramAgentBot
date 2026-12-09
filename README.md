@@ -4,7 +4,7 @@
 
 TelegramAgentBot connects Telegram forum topics to agent sessions running in tmux. You can start a project, resume a session, send prompts and files, answer interactive questions, and follow the agent's public output from Telegram. The same session remains available in the terminal.
 
-Supported CLIs: **Codex**, **Claude Code** (provider API or official login), and **Cursor Agent**. One bot installation can offer all three when their CLIs are installed for the service user.
+Supported CLIs: **Codex**, **Claude Code** (provider API or official login), **Cursor Agent**, and **Antigravity** (`agy`). One bot installation can offer all four when their CLIs are installed for the service user.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ Edit `~/.telegram-agent-bot/.env` using [`.env.example`](.env.example). Set at l
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Token from BotFather |
 | `ALLOWED_USERS` | Comma-separated numeric IDs of trusted operators |
-| `TELEGRAM_AGENT_BOT_AGENT_TYPE` | Default CLI: `codex`, `claude`, `claudeofficial`, or `cursor` |
+| `TELEGRAM_AGENT_BOT_AGENT_TYPE` | Default CLI: `codex`, `claude`, `claudeofficial`, `cursor`, or `antigravity` |
 | `TELEGRAM_AGENT_BOT_DEFAULT_PROJECTS_PATH` | Directory shown in the project picker |
 
 Start the Linux service:
@@ -54,8 +54,9 @@ See [Deployment](docs/deployment.md) for macOS startup, Linux lingering, upgrade
 | Claude Code API (`claude`) | Configure the owner-only `claude.env` for the Anthropic API and [explicit budgets](docs/claude-api-limits.md) | Guide the turn; later input waits in AgentBot's durable queue |
 | Claude Code official (`claudeofficial`) | Use the `claude` CLI's own login, without `claude.env` | Guide the turn; later input waits in AgentBot's durable queue |
 | Cursor Agent (`cursor`) | Run `agent login` as the service user | Guide the turn or queue the next one in the CLI |
+| Antigravity (`antigravity`) | Run `agy` once as the service user (or configure `GEMINI_API_KEY`) | Guide the turn or queue the next one in the CLI |
 
-Choose the agent and supported model settings when creating a topic session. Cursor credentials stay in Cursor's CLI storage; AgentBot account snapshots are available for Codex and Claude Code. See [Configuration](docs/configuration.md) for commands, model selection, permissions, and project roots.
+Choose the agent and supported model settings when creating a topic session. Cursor and Antigravity credentials stay in their CLI storage; AgentBot account snapshots are available for Codex and Claude Code. See [Configuration](docs/configuration.md) for commands, model selection, permissions, and project roots.
 
 ## Use a topic
 

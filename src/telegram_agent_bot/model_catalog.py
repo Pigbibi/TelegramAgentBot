@@ -16,6 +16,7 @@ import shlex
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -23,6 +24,7 @@ from dotenv import dotenv_values
 
 from .config import config
 from .agent_profile import (
+    AGENT_ANTIGRAVITY,
     AGENT_CLAUDE,
     AGENT_CODEX,
     normalize_agent_type,
@@ -336,8 +338,128 @@ async def _discover_claude_models(values: dict[str, str]) -> list[str]:
     )
 
 
+def _parse_antigravity_models_output(output: str) -> list[str]:
+    """Parse model IDs from `agy models` stdout (JSON or plain text lines)."""
+    stripped = output.strip()
+    if not stripped:
+        return []
+    try:
+        payload = json.loads(stripped)
+    except json.JSONDecodeError:
+        payload = None
+    if isinstance(payload, dict):
+        ids = _extract_model_ids(payload)
+        if ids:
+            return ids
+    elif isinstance(payload, list):
+        ids = []
+        for item in payload:
+            candidate = (
+                item.get("id") or item.get("model") if isinstance(item, dict) else item
+            )
+            if isinstance(candidate, str) and _MODEL_ID_RE.fullmatch(candidate.strip()):
+                ids.append(candidate.strip())
+        if ids:
+            return list(dict.fromkeys(ids))
+
+    ids: list[str] = []
+    for raw_line in stripped.splitlines():
+        line = raw_line.strip().lstrip("*-• ").strip()
+        if not line:
+            continue
+        token = line.split()[0].strip("`,:")
+        if _MODEL_ID_RE.fullmatch(token) and ("-" in token or "/" in token):
+            ids.append(token)
+    return list(dict.fromkeys(ids))
+
+
+async def _discover_antigravity_models() -> list[str]:
+    """Ask the installed Antigravity CLI for models via `agy models`."""
+    raw_command = getattr(config, "antigravity_command", "agy")
+    try:
+        command_parts = shlex.split(raw_command)
+    except ValueError:
+        return []
+    if not command_parts:
+        return []
+
+    env = os.environ.copy()
+    executable_parts: list[str] = []
+    for part in command_parts:
+        name, separator, value = part.partition("=")
+        if separator and name.isidentifier():
+            env[name] = value
+        else:
+            executable_parts.append(part)
+    if not executable_parts:
+        return []
+    resolved = shutil.which(executable_parts[0])
+    if not resolved:
+        return []
+    executable_parts[0] = resolved
+
+    process: asyncio.subprocess.Process | None = None
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *executable_parts,
+            "models",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            env=env,
+        )
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=5.0)
+        if process.returncode != 0:
+            return []
+        return _parse_antigravity_models_output(stdout.decode("utf-8", errors="ignore"))
+    except (OSError, asyncio.TimeoutError):
+        logger.debug("Antigravity CLI model discovery unavailable", exc_info=True)
+        return []
+    finally:
+        if process is not None and process.returncode is None:
+            process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=1.0)
+            except (TimeoutError, ProcessLookupError):
+                process.kill()
+
+
 def _auto_requested(raw: str) -> bool:
     return not raw.strip() or raw.strip().lower() == "auto"
+
+
+def _apply_codex_models(codex_models: list[CodexModelInfo]) -> None:
+    """Apply discovered Codex models and effort metadata to config."""
+    if not codex_models:
+        return
+    if config.codex_model_auto:
+        allowed = (
+            None
+            if _auto_requested(config.codex_models_raw)
+            else set(config.codex_models)
+        )
+        default_model = next(
+            (
+                item.model
+                for item in codex_models
+                if item.is_default and (allowed is None or item.model in allowed)
+            ),
+            None,
+        )
+        if default_model and default_model != config.codex_model:
+            logger.info("Following Codex default model: %s", default_model)
+            config.codex_model = default_model
+    if _auto_requested(config.codex_models_raw):
+        config.codex_models = _merge_models(
+            config.codex_model, [item.model for item in codex_models]
+        )
+    config.codex_model_efforts = {
+        item.model: item.supported_efforts
+        for item in codex_models
+        if item.supported_efforts is not None
+    }
+    config.codex_model_default_efforts = {
+        item.model: item.default_effort for item in codex_models if item.default_effort
+    }
 
 
 async def refresh_model_catalog(agent_type: str | None = None) -> None:
@@ -347,66 +469,39 @@ async def refresh_model_catalog(agent_type: str | None = None) -> None:
 
     values = _load_provider_env()
     selected_agent = normalize_agent_type(agent_type) if agent_type else None
-    codex_task = (
-        _discover_codex_models(values)
-        if selected_agent in (None, AGENT_CODEX)
-        else None
-    )
-    claude_task = (
-        _discover_claude_models(values)
-        if selected_agent in (None, AGENT_CLAUDE)
-        and _auto_requested(config.claude_models_raw)
-        else None
-    )
+    tasks: dict[str, Any] = {}
+    if selected_agent in (None, AGENT_CODEX):
+        tasks["codex"] = _discover_codex_models(values)
+    if selected_agent in (None, AGENT_CLAUDE) and _auto_requested(
+        config.claude_models_raw
+    ):
+        tasks["claude"] = _discover_claude_models(values)
+    if selected_agent in (None, AGENT_ANTIGRAVITY) and _auto_requested(
+        getattr(config, "antigravity_models_raw", "")
+    ):
+        tasks["antigravity"] = _discover_antigravity_models()
 
-    codex_models: list[CodexModelInfo] = []
-    claude_models: list[str] = []
-    if codex_task is not None and claude_task is not None:
-        codex_models, claude_models = await asyncio.gather(codex_task, claude_task)
-    elif codex_task is not None:
-        codex_models = await codex_task
-    elif claude_task is not None:
-        claude_models = await claude_task
-
-    if codex_models:
-        if config.codex_model_auto:
-            allowed = (
-                None
-                if _auto_requested(config.codex_models_raw)
-                else set(config.codex_models)
-            )
-            default_model = next(
-                (
-                    item.model
-                    for item in codex_models
-                    if item.is_default and (allowed is None or item.model in allowed)
-                ),
-                None,
-            )
-            if default_model and default_model != config.codex_model:
-                logger.info("Following Codex default model: %s", default_model)
-                config.codex_model = default_model
-        if _auto_requested(config.codex_models_raw):
-            config.codex_models = _merge_models(
-                config.codex_model, [item.model for item in codex_models]
-            )
-        config.codex_model_efforts = {
-            item.model: item.supported_efforts
-            for item in codex_models
-            if item.supported_efforts is not None
-        }
-        config.codex_model_default_efforts = {
-            item.model: item.default_effort
-            for item in codex_models
-            if item.default_effort
-        }
+    results = (
+        dict(zip(tasks.keys(), await asyncio.gather(*tasks.values()), strict=True))
+        if tasks
+        else {}
+    )
+    _apply_codex_models(results.get("codex", []))
+    claude_models: list[str] = results.get("claude", [])
+    antigravity_models: list[str] = results.get("antigravity", [])
     if claude_models:
         config.claude_models = _merge_models(
             config.claude_model, claude_models, aliases=_CLAUDE_ALIASES
         )
+    if antigravity_models:
+        config.antigravity_models = _merge_models(
+            getattr(config, "antigravity_model", ""),
+            antigravity_models,
+        )
 
     logger.info(
-        "Model catalog ready: codex=%d, claude=%d",
+        "Model catalog ready: codex=%d, claude=%d, antigravity=%d",
         len(config.codex_models),
         len(config.claude_models),
+        len(getattr(config, "antigravity_models", ())),
     )

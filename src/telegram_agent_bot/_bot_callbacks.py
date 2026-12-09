@@ -28,12 +28,14 @@ from telegram_agent_bot._bot_shared import (
     CB_KEYS_PREFIX,
     CB_OUTPUT_MODE,
     CB_PROFILE_AGENT,
+    CB_PROFILE_BACK,
     CB_PROFILE_CANCEL,
     CB_PROFILE_CONFIRM,
     CB_PROFILE_EFFORT,
     CB_PROFILE_FAST,
     CB_PROFILE_MODEL,
     CB_PROFILE_PERMISSION,
+    CB_PROFILE_REPEAT,
     CB_ROOT_CANCEL,
     CB_ROOT_SELECT,
     CB_SCREENSHOT_REFRESH,
@@ -86,12 +88,14 @@ from telegram_agent_bot._bot_shared import (
     handle_noop,
     handle_output_mode,
     handle_profile_agent,
+    handle_profile_back,
     handle_profile_cancel,
     handle_profile_confirm,
     handle_profile_effort,
     handle_profile_fast,
     handle_profile_model,
     handle_profile_permission,
+    handle_profile_repeat,
     handle_quick_keys,
     handle_root_cancel,
     handle_root_select,
@@ -704,6 +708,14 @@ def build_default_callback_registry() -> CallbackRegistry:
     registry.register_prefix(
         _b("CB_PROFILE_PERMISSION", CB_PROFILE_PERMISSION),
         _b("handle_profile_permission", handle_profile_permission),
+    )
+    registry.register_exact(
+        _b("CB_PROFILE_BACK", CB_PROFILE_BACK),
+        _b("handle_profile_back", handle_profile_back),
+    )
+    registry.register_exact(
+        _b("CB_PROFILE_REPEAT", CB_PROFILE_REPEAT),
+        _b("handle_profile_repeat", handle_profile_repeat),
     )
     registry.register_exact(
         _b("CB_PROFILE_CONFIRM", CB_PROFILE_CONFIRM),

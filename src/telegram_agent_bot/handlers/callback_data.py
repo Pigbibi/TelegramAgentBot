@@ -56,11 +56,13 @@ CB_SESSION_NEW = "rs:new"  # start a new session
 CB_SESSION_CANCEL = "rs:cancel"  # cancel
 
 # Per-topic agent profile selection
-CB_PROFILE_AGENT = "ap:agent:"  # ap:agent:codex|claude
-CB_PROFILE_MODEL = "ap:model:"  # ap:model:<index>
+CB_PROFILE_AGENT = "ap:agent:"  # ap:agent:codex|claude|cursor|antigravity
+CB_PROFILE_MODEL = "ap:model:"  # ap:model:<index>|default
 CB_PROFILE_EFFORT = "ap:effort:"  # ap:effort:<level>
 CB_PROFILE_FAST = "ap:fast:"  # ap:fast:on|off
 CB_PROFILE_PERMISSION = "ap:permission:"  # ap:permission:ask|full
+CB_PROFILE_BACK = "ap:back"
+CB_PROFILE_REPEAT = "ap:repeat"
 CB_PROFILE_CONFIRM = "ap:confirm"
 CB_PROFILE_CANCEL = "ap:cancel"
 

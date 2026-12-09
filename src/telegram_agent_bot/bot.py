@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from telegram_agent_bot._bot_shared import (  # noqa: F401
     ACCOUNT_COMMAND_DESCRIPTION,
+    AGENT_ANTIGRAVITY,
     AGENT_AUTH_RECOVERY_MESSAGE,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
@@ -49,12 +50,14 @@ from telegram_agent_bot._bot_shared import (  # noqa: F401
     CB_KEYS_PREFIX,
     CB_OUTPUT_MODE,
     CB_PROFILE_AGENT,
+    CB_PROFILE_BACK,
     CB_PROFILE_CANCEL,
     CB_PROFILE_CONFIRM,
     CB_PROFILE_EFFORT,
     CB_PROFILE_FAST,
     CB_PROFILE_MODEL,
     CB_PROFILE_PERMISSION,
+    CB_PROFILE_REPEAT,
     CB_ROOT_CANCEL,
     CB_ROOT_SELECT,
     CB_SCREENSHOT_REFRESH,
@@ -282,12 +285,14 @@ from telegram_agent_bot._bot_shared import (  # noqa: F401
     handle_noop,
     handle_output_mode,
     handle_profile_agent,
+    handle_profile_back,
     handle_profile_cancel,
     handle_profile_confirm,
     handle_profile_effort,
     handle_profile_fast,
     handle_profile_model,
     handle_profile_permission,
+    handle_profile_repeat,
     handle_quick_keys,
     handle_root_cancel,
     handle_root_select,
@@ -408,6 +413,7 @@ from telegram_agent_bot._bot_login import (  # noqa: F401
     codex_login_command,
     claude_login_command,
     cursor_login_command,
+    antigravity_login_command,
     _agent_account_command,
     agent_account_command,
     codex_account_command,
@@ -597,11 +603,6 @@ async def post_init(application: Application) -> None:
         BotCommand("health", "Show host and AgentBot health"),
         BotCommand("agentlogin", AGENT_LOGIN_COMMAND_DESCRIPTION),
         BotCommand("agentaccount", ACCOUNT_COMMAND_DESCRIPTION),
-        BotCommand("codexlogin", "Login to Codex"),
-        BotCommand("codexaccount", "Manage Codex accounts"),
-        BotCommand("claudelogin", "Login to Claude Code"),
-        BotCommand("claudeaccount", "Manage Claude Code accounts"),
-        BotCommand("cursorlogin", "Login to Cursor Agent"),
     ]
     # Add Codex slash commands
     for cmd_name, desc in CC_COMMANDS.items():
@@ -802,6 +803,9 @@ def create_bot() -> Application:
     application.add_handler(CommandHandler("claudelogin", claude_login_command))
     application.add_handler(CommandHandler("claudeaccount", claude_account_command))
     application.add_handler(CommandHandler("cursorlogin", cursor_login_command))
+    application.add_handler(
+        CommandHandler("antigravitylogin", antigravity_login_command)
+    )
     application.add_handler(CommandHandler(["agentcmd", "cmd"], agent_command_mode))
     application.add_handler(CallbackQueryHandler(callback_handler))
     # Topic closed event — auto-kill associated window

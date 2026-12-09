@@ -128,8 +128,25 @@ def _build_interactive_keyboard(
         )
 
     vertical_only = ui_name == "RestoreCheckpoint"
+    is_approval_ui = ui_name in {
+        "PermissionPrompt",
+        "CommandApproval",
+        "BashApproval",
+        "CursorCommandApproval",
+    }
 
     rows: list[list[InlineKeyboardButton]] = []
+    if is_approval_ui:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "✅ Approve", callback_data=f"{CB_ASK_ENTER}{window_id}"[:64]
+                ),
+                InlineKeyboardButton(
+                    "❌ Reject", callback_data=f"{CB_ASK_ESC}{window_id}"[:64]
+                ),
+            ]
+        )
     # Row 1: directional keys
     rows.append(
         [

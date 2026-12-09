@@ -6,11 +6,13 @@ from collections.abc import Callable
 from typing import Any
 
 from .agent_profile import (
+    AGENT_ANTIGRAVITY,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
     AGENT_CODEX,
     AGENT_CURSOR,
     AgentProfile,
+    DEFAULT_ANTIGRAVITY_EFFORTS,
     DEFAULT_CLAUDE_EFFORTS,
     DEFAULT_CODEX_EFFORTS,
     DEFAULT_CURSOR_EFFORTS,
@@ -38,6 +40,8 @@ def profile_models(agent_type: str, *, cfg: Any | None = None) -> tuple[str, ...
         return settings.claude_models
     if normalized == AGENT_CURSOR:
         return settings.cursor_models
+    if normalized == AGENT_ANTIGRAVITY:
+        return getattr(settings, "antigravity_models", ())
     return settings.codex_models
 
 
@@ -54,6 +58,8 @@ def profile_effort_values(
         return DEFAULT_CLAUDE_EFFORTS
     if normalized == AGENT_CURSOR:
         return DEFAULT_CURSOR_EFFORTS
+    if normalized == AGENT_ANTIGRAVITY:
+        return DEFAULT_ANTIGRAVITY_EFFORTS
     return settings.codex_model_efforts.get(model, DEFAULT_CODEX_EFFORTS)
 
 
@@ -85,6 +91,8 @@ def resolve_profile_effort(
         candidates.append(settings.codex_reasoning_effort)
     elif is_claude_agent(normalized):
         candidates.append(settings.claude_reasoning_effort)
+    elif normalized == AGENT_ANTIGRAVITY:
+        candidates.append(getattr(settings, "antigravity_reasoning_effort", "medium"))
     candidates.extend(("medium", supported[0] if supported else ""))
     return next((value for value in candidates if value in supported), "medium")
 
@@ -101,6 +109,8 @@ def default_profile_permission(
         return settings.claude_default_permission_mode
     if normalized == AGENT_CURSOR:
         return settings.cursor_permission_mode
+    if normalized == AGENT_ANTIGRAVITY:
+        return getattr(settings, "antigravity_permission_mode", "ask")
     return "ask"
 
 
@@ -124,6 +134,8 @@ def profile_from_context(
         if normalized in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL}
         else settings.codex_reasoning_effort
         if normalized == AGENT_CODEX
+        else getattr(settings, "antigravity_reasoning_effort", "medium")
+        if normalized == AGENT_ANTIGRAVITY
         else ""
     )
     requested_effort = (

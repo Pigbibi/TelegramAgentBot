@@ -19,10 +19,12 @@ from telegram import CallbackQuery, InputMediaDocument, Update, User
 from telegram.ext import ContextTypes
 
 from ..agent_profile import (
+    AGENT_ANTIGRAVITY,
     AGENT_CLAUDE,
     AGENT_CLAUDE_OFFICIAL,
     AGENT_CODEX,
     AGENT_CURSOR,
+    AgentProfile,
     normalize_agent_type,
     normalize_effort,
 )
@@ -62,6 +64,7 @@ from .directory_browser import (
     BROWSE_PATH_KEY,
     BROWSE_ROOT_LABEL_KEY,
     BROWSE_ROOT_PATH_KEY,
+    LAST_PROFILE_KEY,
     PROFILE_AGENT_KEY,
     PROFILE_EFFORT_KEY,
     PROFILE_FAST_MODE_KEY,
@@ -279,6 +282,8 @@ def _configured_effort(deps: Any, agent_type: str) -> str:
         return deps.config.claude_reasoning_effort
     if agent_type == AGENT_CODEX:
         return deps.config.codex_reasoning_effort
+    if agent_type == AGENT_ANTIGRAVITY:
+        return getattr(deps.config, "antigravity_reasoning_effort", "medium")
     return ""
 
 
@@ -312,17 +317,21 @@ async def handle_profile_model(ctx: CallbackContext) -> None:
     if not ok:
         return
     user_data = ctx.context.user_data
-    models = user_data.get(PROFILE_MODELS_KEY, []) if user_data else []
-    try:
-        model_index = int(ctx.data[len(CB_PROFILE_MODEL) :])
-    except ValueError:
-        await ctx.query.answer("Invalid model", show_alert=True)
-        return
-    if model_index < 0 or model_index >= len(models):
-        await ctx.query.answer("Model list changed", show_alert=True)
-        return
-    if user_data is not None:
+    raw_value = ctx.data[len(CB_PROFILE_MODEL) :]
+    if raw_value == "default":
+        model = ""
+    else:
+        models = user_data.get(PROFILE_MODELS_KEY, []) if user_data else []
+        try:
+            model_index = int(raw_value)
+        except ValueError:
+            await ctx.query.answer("Invalid model", show_alert=True)
+            return
+        if model_index < 0 or model_index >= len(models):
+            await ctx.query.answer("Model list changed", show_alert=True)
+            return
         model = models[model_index]
+    if user_data is not None:
         agent_type = normalize_agent_type(
             user_data.get(PROFILE_AGENT_KEY, ctx.deps.config.agent_type)
         )
@@ -336,7 +345,9 @@ async def handle_profile_model(ctx: CallbackContext) -> None:
             current_effort if isinstance(current_effort, str) else "",
         )
     await ctx.deps._show_agent_profile_settings(ctx.query, ctx.context)
-    await ctx.query.answer("Model selected")
+    await ctx.query.answer(
+        "Model reset to CLI default" if not model else "Model selected"
+    )
 
 
 async def handle_profile_effort(ctx: CallbackContext) -> None:
@@ -397,10 +408,40 @@ async def handle_profile_permission(ctx: CallbackContext) -> None:
     await ctx.query.answer("Permission mode updated")
 
 
+async def handle_profile_back(ctx: CallbackContext) -> None:
+    ok, _ = await _ensure_matching_topic(ctx, "Stale picker (topic mismatch)")
+    if not ok:
+        return
+    await ctx.deps._show_agent_profile_picker(ctx.query, ctx.context, edit=True)
+    await ctx.query.answer()
+
+
+async def handle_profile_repeat(ctx: CallbackContext) -> None:
+    ok, _ = await _ensure_matching_topic(ctx, "Stale picker (topic mismatch)")
+    if not ok:
+        return
+    user_data = ctx.context.user_data
+    last_profile = user_data.get(LAST_PROFILE_KEY) if user_data else None
+    if not isinstance(last_profile, AgentProfile):
+        await ctx.query.answer("No recent configuration", show_alert=True)
+        return
+    if user_data is not None:
+        user_data[PROFILE_AGENT_KEY] = last_profile.agent_type
+        user_data[PROFILE_MODEL_KEY] = last_profile.model
+        user_data[PROFILE_EFFORT_KEY] = last_profile.reasoning_effort
+        user_data[PROFILE_FAST_MODE_KEY] = last_profile.fast_mode
+        user_data[PROFILE_PERMISSION_MODE_KEY] = last_profile.permission_mode
+    await ctx.deps._continue_creation_with_profile(ctx.query, ctx.context, ctx.user)
+
+
 async def handle_profile_confirm(ctx: CallbackContext) -> None:
     ok, _ = await _ensure_matching_topic(ctx, "Stale picker (topic mismatch)")
     if not ok:
         return
+    if ctx.context.user_data is not None:
+        ctx.context.user_data[LAST_PROFILE_KEY] = ctx.deps._profile_from_context(
+            ctx.context.user_data
+        )
     await ctx.deps._continue_creation_with_profile(ctx.query, ctx.context, ctx.user)
 
 

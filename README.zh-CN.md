@@ -4,7 +4,7 @@
 
 TelegramAgentBot 将 Telegram 群组话题连接到 tmux 中运行的智能体会话。你可以在 Telegram 里选择项目、新建或恢复会话、发送消息和文件、回答交互问题，并查看智能体的公开输出。同一个会话也能在服务器终端中继续使用。
 
-支持 **Codex**、**Claude Code**（第三方 API 或官方登录）和 **Cursor Agent**。只要服务用户安装并认证了相应 CLI，同一部署就能提供这些选项。
+支持 **Codex**、**Claude Code**（第三方 API 或官方登录）、**Cursor Agent** 和 **Antigravity**（`agy`）。只要服务用户安装并认证了相应 CLI，同一部署就能提供这些选项。
 
 ## 运行要求
 
@@ -34,7 +34,7 @@ macOS 克隆仓库后运行 `./scripts/bootstrap-macos.sh`。安装脚本会安�
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | BotFather 提供的 Token |
 | `ALLOWED_USERS` | 可信操作人的数字用户 ID，多个用逗号分隔 |
-| `TELEGRAM_AGENT_BOT_AGENT_TYPE` | 默认 CLI：`codex`、`claude`、`claudeofficial` 或 `cursor` |
+| `TELEGRAM_AGENT_BOT_AGENT_TYPE` | 默认 CLI：`codex`、`claude`、`claudeofficial`、`cursor` 或 `antigravity` |
 | `TELEGRAM_AGENT_BOT_DEFAULT_PROJECTS_PATH` | 项目选择器显示的目录 |
 
 启动 Linux 服务：
@@ -54,8 +54,9 @@ macOS 启动、Linux 退出登录后常驻、升级和日志见[部署说明](do
 | Claude Code API（`claude`） | 在仅文件所有者可读的 `claude.env` 中配置兼容服务 | 可引导当前回合；后续输入保存在 AgentBot 持久队列中 |
 | Claude Code 官方模式（`claudeofficial`） | 使用 `claude` CLI 自身的登录，不加载 `claude.env` | 可引导当前回合；后续输入保存在 AgentBot 持久队列中 |
 | Cursor Agent（`cursor`） | 用服务用户运行 `agent login` | 可引导当前回合，或使用 CLI 原生队列安排下一回合 |
+| Antigravity（`antigravity`） | 用服务用户首次运行 `agy` 完成认证（或配置 `GEMINI_API_KEY`） | 可引导当前回合，或使用 CLI 原生队列安排下一回合 |
 
-创建话题会话时，可以选择智能体及该 CLI 支持的模型设置。Cursor 凭据保存在 Cursor CLI 中；Codex 和 Claude Code 可以使用 AgentBot 的账户快照。命令、模型、权限和项目根目录见[配置说明](docs/configuration.md)。
+创建话题会话时，可以选择智能体及该 CLI 支持的模型设置。Cursor 和 Antigravity 凭据保存在各自 CLI 中；Codex 和 Claude Code 可以使用 AgentBot 的账户快照。命令、模型、权限和项目根目录见[配置说明](docs/configuration.md)。
 
 ## 使用话题
 
