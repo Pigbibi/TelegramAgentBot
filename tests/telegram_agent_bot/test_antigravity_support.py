@@ -27,14 +27,23 @@ from telegram_agent_bot.handlers.callback_data import (
     CB_ASK_ENTER,
     CB_ASK_ESC,
     CB_PROFILE_BACK,
+    CB_PROFILE_CONFIRM,
     CB_PROFILE_MODEL,
     CB_PROFILE_REPEAT,
+)
+from telegram_agent_bot.handlers.callback_router import (
+    CallbackContext,
+    handle_profile_back,
+    handle_profile_confirm,
+    handle_profile_model,
+    handle_profile_repeat,
 )
 from telegram_agent_bot.handlers.directory_browser import (
     CB_PROFILE_AGENT,
     LAST_PROFILE_KEY,
     PROFILE_AGENT_KEY,
     PROFILE_EFFORT_KEY,
+    PROFILE_FAST_MODE_KEY,
     PROFILE_MODEL_KEY,
     PROFILE_PERMISSION_MODE_KEY,
     build_agent_picker,
@@ -43,6 +52,7 @@ from telegram_agent_bot.handlers.directory_browser import (
 from telegram_agent_bot.handlers.interactive_ui import _build_interactive_keyboard
 from telegram_agent_bot.model_catalog import _parse_antigravity_models_output
 from telegram_agent_bot.session_monitor import SessionMonitor
+from telegram_agent_bot.terminal_parser import is_interactive_ui
 from telegram_agent_bot.tmux_manager import TmuxManager, _agent_command_for_launch
 from telegram_agent_bot.transcript_parser import TranscriptParser
 from telegram_agent_bot.transcript_reader import (
@@ -272,16 +282,10 @@ def test_antigravity_transcript_parser() -> None:
     assert blocks[1] == {"type": "text", "text": "I fixed the bug in `app.py`."}
 
 
-def test_antigravity_transcript_reader_and_db_cwd(tmp_path: Path) -> None:
-    brain_root = tmp_path / "brain"
-    conv_id = "11111111-2222-3333-4444-555555555555"
-    transcript = (
-        brain_root / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
-    )
-    transcript.parent.mkdir(parents=True)
-    transcript.write_text("{}\n", encoding="utf-8")
-
-    db_path = tmp_path / "conversation_summaries.db"
+def _write_antigravity_summaries_db(
+    db_path: Path,
+    rows: list[tuple[str, str, str, int]],
+) -> None:
     conn = sqlite3.connect(db_path)
     conn.execute(
         """
@@ -293,18 +297,32 @@ def test_antigravity_transcript_reader_and_db_cwd(tmp_path: Path) -> None:
         )
         """
     )
-    project_dir = tmp_path / "my-project"
-    project_dir.mkdir()
-    conn.execute(
-        "INSERT INTO conversation_summaries VALUES (?, ?, '', 0)",
-        (conv_id, f"file://{project_dir}"),
-    )
-    conn.execute(
-        "INSERT INTO conversation_summaries VALUES (?, ?, ?, 1)",
-        ("sub-conv", f"file://{project_dir}", conv_id),
+    conn.executemany(
+        "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)",
+        rows,
     )
     conn.commit()
     conn.close()
+
+
+def test_antigravity_transcript_reader_and_db_cwd(tmp_path: Path) -> None:
+    brain_root = tmp_path / "brain"
+    conv_id = "11111111-2222-3333-4444-555555555555"
+    transcript = (
+        brain_root / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+    )
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("{}\n", encoding="utf-8")
+
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    _write_antigravity_summaries_db(
+        tmp_path / "conversation_summaries.db",
+        [
+            (conv_id, f"file://{project_dir}", "", 0),
+            ("sub-conv", f"file://{project_dir}", conv_id, 1),
+        ],
+    )
 
     assert (
         find_antigravity_session_file(conv_id, brain_roots=(brain_root,)) == transcript
@@ -334,30 +352,25 @@ async def test_session_monitor_discovers_antigravity_transcript(tmp_path: Path) 
     project_dir = tmp_path / "demo-repo"
     project_dir.mkdir()
     conv_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    sub_conv_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
     transcript = (
         brain_root / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
     )
     transcript.parent.mkdir(parents=True)
     transcript.write_text("{}\n", encoding="utf-8")
+    sub_transcript = (
+        brain_root / sub_conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+    )
+    sub_transcript.parent.mkdir(parents=True)
+    sub_transcript.write_text("{}\n", encoding="utf-8")
 
-    db_path = tmp_path / "conversation_summaries.db"
-    conn = sqlite3.connect(db_path)
-    conn.execute(
-        """
-        CREATE TABLE conversation_summaries (
-            conversation_id TEXT PRIMARY KEY,
-            workspace_uris TEXT NOT NULL,
-            parent_conversation_id TEXT NOT NULL DEFAULT '',
-            nesting_depth INTEGER NOT NULL DEFAULT 0
-        )
-        """
+    _write_antigravity_summaries_db(
+        tmp_path / "conversation_summaries.db",
+        [
+            (conv_id, f"file://{project_dir}", "", 0),
+            (sub_conv_id, f"file://{project_dir}", conv_id, 1),
+        ],
     )
-    conn.execute(
-        "INSERT INTO conversation_summaries VALUES (?, ?, '', 0)",
-        (conv_id, f"file://{project_dir}"),
-    )
-    conn.commit()
-    conn.close()
 
     monitor = SessionMonitor(
         projects_path=tmp_path / "empty",
@@ -420,3 +433,102 @@ def test_ux_repeat_last_profile_back_grid_and_approval_buttons() -> None:
     assert approval_kb.inline_keyboard[0][1].text == "❌ Reject"
     assert approval_kb.inline_keyboard[0][1].callback_data == f"{CB_ASK_ESC}@7"
     assert LAST_PROFILE_KEY == "last_agent_profile"
+
+
+def _make_profile_callback_ctx(
+    data: str,
+    user_data: dict,
+    deps: SimpleNamespace,
+) -> CallbackContext:
+    query = MagicMock()
+    query.data = data
+    query.answer = AsyncMock()
+    context = MagicMock()
+    context.user_data = user_data
+    user = MagicMock()
+    user.id = 12345
+    return CallbackContext(
+        update=MagicMock(),
+        context=context,
+        query=query,
+        data=data,
+        user=user,
+        thread_id=42,
+        deps=deps,
+    )
+
+
+async def test_profile_callbacks_repeat_back_default_model_and_confirm() -> None:
+    show_settings = AsyncMock()
+    show_picker = AsyncMock()
+    continue_creation = AsyncMock()
+    saved_profile = AgentProfile(
+        agent_type=AGENT_ANTIGRAVITY,
+        model="gemini-4-neon",
+        reasoning_effort="high",
+        fast_mode=False,
+        permission_mode=PERMISSION_FULL,
+    )
+    deps = SimpleNamespace(
+        config=SimpleNamespace(
+            agent_type=AGENT_ANTIGRAVITY,
+            antigravity_reasoning_effort="medium",
+            claude_reasoning_effort="high",
+            codex_reasoning_effort="medium",
+        ),
+        _resolve_profile_effort=MagicMock(return_value="medium"),
+        _get_thread_id=MagicMock(return_value=42),
+        _show_agent_profile_settings=show_settings,
+        _show_agent_profile_picker=show_picker,
+        _continue_creation_with_profile=continue_creation,
+        _profile_from_context=MagicMock(return_value=saved_profile),
+    )
+
+    user_data: dict = {
+        "_pending_thread_id": 42,
+        PROFILE_AGENT_KEY: AGENT_ANTIGRAVITY,
+        PROFILE_MODEL_KEY: "gemini-4-neon",
+        PROFILE_EFFORT_KEY: "high",
+    }
+    ctx_default = _make_profile_callback_ctx(
+        f"{CB_PROFILE_MODEL}default", user_data, deps
+    )
+    await handle_profile_model(ctx_default)
+    assert user_data[PROFILE_MODEL_KEY] == ""
+    assert user_data[PROFILE_EFFORT_KEY] == "medium"
+    show_settings.assert_awaited_once()
+
+    ctx_back = _make_profile_callback_ctx(CB_PROFILE_BACK, user_data, deps)
+    await handle_profile_back(ctx_back)
+    show_picker.assert_awaited_once_with(ctx_back.query, ctx_back.context, edit=True)
+
+    ctx_confirm = _make_profile_callback_ctx(CB_PROFILE_CONFIRM, user_data, deps)
+    await handle_profile_confirm(ctx_confirm)
+    assert user_data[LAST_PROFILE_KEY] == saved_profile
+    continue_creation.assert_awaited_once()
+
+    # Repeat copies LAST_PROFILE_KEY back into the active profile keys
+    repeat_data: dict = {
+        "_pending_thread_id": 42,
+        LAST_PROFILE_KEY: saved_profile,
+    }
+    ctx_repeat = _make_profile_callback_ctx(CB_PROFILE_REPEAT, repeat_data, deps)
+    await handle_profile_repeat(ctx_repeat)
+    assert repeat_data[PROFILE_AGENT_KEY] == AGENT_ANTIGRAVITY
+    assert repeat_data[PROFILE_MODEL_KEY] == "gemini-4-neon"
+    assert repeat_data[PROFILE_EFFORT_KEY] == "high"
+    assert repeat_data[PROFILE_FAST_MODE_KEY] is False
+    assert repeat_data[PROFILE_PERMISSION_MODE_KEY] == PERMISSION_FULL
+    assert continue_creation.await_count == 2
+
+
+def test_terminal_parser_yn_prompt_narrowed() -> None:
+    real_prompt = "Allow run_command?\n  rm -rf ./build\nConfirm action [y/n]\n"
+    assert is_interactive_ui(real_prompt) is True
+
+    quoted_doc = (
+        "Allow retries?\n"
+        "Here is an example from the manual:\n"
+        "Example output: overwrite config [y/n]\n"
+    )
+    assert is_interactive_ui(quoted_doc) is False
