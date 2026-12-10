@@ -48,16 +48,30 @@ class MonitorState:
 
     state_file: Path
     tracked_sessions: dict[str, TrackedSession] = field(default_factory=dict)
+    durable_store: Any | None = None
     _dirty: bool = field(default=False, repr=False)
 
     def load(self) -> None:
-        """Load state from file."""
-        if not self.state_file.exists():
-            logger.debug(f"State file does not exist: {self.state_file}")
-            return
+        """Load state from SQLite when bound, or from the legacy JSON file."""
+        data: dict[str, Any] | None = None
+        if self.durable_store is not None:
+            data = self.durable_store.load_state_document(
+                "monitor_state",
+                fallback_path=self.state_file,
+            )
+        if data is None:
+            if not self.state_file.exists():
+                logger.debug(f"State file does not exist: {self.state_file}")
+                return
+            try:
+                loaded = json.loads(self.state_file.read_text())
+                data = loaded if isinstance(loaded, dict) else {}
+            except (json.JSONDecodeError, OSError) as e:
+                logger.warning(f"Failed to load state file: {e}")
+                self.tracked_sessions = {}
+                return
 
         try:
-            data = json.loads(self.state_file.read_text())
             sessions = data.get("tracked_sessions", {})
             self.tracked_sessions = {
                 k: TrackedSession.from_dict(v) for k, v in sessions.items()
@@ -65,12 +79,12 @@ class MonitorState:
             logger.info(
                 f"Loaded {len(self.tracked_sessions)} tracked sessions from state"
             )
-        except (json.JSONDecodeError, KeyError, TypeError) as e:
+        except (KeyError, TypeError, AttributeError) as e:
             logger.warning(f"Failed to load state file: {e}")
             self.tracked_sessions = {}
 
     def save(self) -> None:
-        """Save state to file atomically."""
+        """Save state to SQLite (when bound) and the compatibility JSON mirror."""
         from .utils import atomic_write_json
 
         data = {
@@ -79,6 +93,11 @@ class MonitorState:
             }
         }
 
+        if self.durable_store is not None:
+            try:
+                self.durable_store.save_state_document("monitor_state", data)
+            except Exception as e:
+                logger.warning("Failed to save monitor state to SQLite: %s", e)
         try:
             atomic_write_json(self.state_file, data)
             self._dirty = False

@@ -8,11 +8,15 @@ settings and rollback.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from .topic_lifecycle import TopicLifecycleRecord, TopicPhase
 
 
 _COMPLETED_UPDATE_RETENTION_SECONDS = 7 * 24 * 60 * 60
@@ -223,6 +227,22 @@ class DurableRuntimeStore:
                 CREATE TABLE IF NOT EXISTS conversation_registry_metadata (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS state_documents (
+                    namespace TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    updated_at_epoch REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS topic_lifecycle (
+                    user_id INTEGER NOT NULL,
+                    thread_id INTEGER NOT NULL,
+                    phase TEXT NOT NULL,
+                    window_id TEXT NOT NULL DEFAULT '',
+                    reason TEXT NOT NULL DEFAULT '',
+                    updated_at_epoch REAL NOT NULL,
+                    PRIMARY KEY (user_id, thread_id)
                 );
                 """
             )
@@ -874,4 +894,115 @@ class DurableRuntimeStore:
                 "DELETE FROM telegram_updates "
                 "WHERE update_id = ? AND state = 'inflight'",
                 (update_id,),
+            )
+
+    def save_state_document(self, namespace: str, payload: dict[str, Any]) -> None:
+        """Persist one JSON state document atomically in SQLite."""
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO state_documents (namespace, payload_json, updated_at_epoch) "
+                "VALUES (?, ?, ?) "
+                "ON CONFLICT(namespace) DO UPDATE SET "
+                "payload_json = excluded.payload_json, "
+                "updated_at_epoch = excluded.updated_at_epoch",
+                (namespace, encoded, time.time()),
+            )
+
+    def load_state_document(
+        self,
+        namespace: str,
+        *,
+        fallback_path: Path | None = None,
+    ) -> dict[str, Any] | None:
+        """Load a JSON document from SQLite, migrating a legacy JSON file on first read."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT payload_json FROM state_documents WHERE namespace = ?",
+                (namespace,),
+            ).fetchone()
+        if row is not None:
+            try:
+                loaded = json.loads(str(row["payload_json"]))
+            except json.JSONDecodeError:
+                return None
+            return loaded if isinstance(loaded, dict) else None
+
+        if fallback_path is None or not fallback_path.is_file():
+            return None
+        try:
+            loaded = json.loads(fallback_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(loaded, dict):
+            return None
+        self.save_state_document(namespace, loaded)
+        return loaded
+
+    def save_topic_lifecycle(self, record: TopicLifecycleRecord) -> None:
+        """Persist one topic's lifecycle phase."""
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO topic_lifecycle "
+                "(user_id, thread_id, phase, window_id, reason, updated_at_epoch) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(user_id, thread_id) DO UPDATE SET "
+                "phase = excluded.phase, "
+                "window_id = excluded.window_id, "
+                "reason = excluded.reason, "
+                "updated_at_epoch = excluded.updated_at_epoch",
+                (
+                    record.user_id,
+                    record.thread_id,
+                    record.phase.value,
+                    record.window_id,
+                    record.reason,
+                    record.updated_at_epoch or time.time(),
+                ),
+            )
+
+    @staticmethod
+    def _row_to_topic_lifecycle(row: sqlite3.Row) -> TopicLifecycleRecord:
+        try:
+            phase = TopicPhase(str(row["phase"]))
+        except ValueError:
+            phase = TopicPhase.IDLE
+        return TopicLifecycleRecord(
+            user_id=int(row["user_id"]),
+            thread_id=int(row["thread_id"]),
+            phase=phase,
+            window_id=str(row["window_id"]),
+            reason=str(row["reason"]),
+            updated_at_epoch=float(row["updated_at_epoch"]),
+        )
+
+    def get_topic_lifecycle(
+        self, user_id: int, thread_id: int
+    ) -> TopicLifecycleRecord | None:
+        """Return one persisted topic lifecycle record, if present."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT user_id, thread_id, phase, window_id, reason, updated_at_epoch "
+                "FROM topic_lifecycle WHERE user_id = ? AND thread_id = ?",
+                (user_id, thread_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._row_to_topic_lifecycle(row)
+
+    def list_topic_lifecycles(self) -> list[TopicLifecycleRecord]:
+        """Return all persisted topic lifecycle records."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT user_id, thread_id, phase, window_id, reason, updated_at_epoch "
+                "FROM topic_lifecycle ORDER BY user_id, thread_id"
+            ).fetchall()
+        return [self._row_to_topic_lifecycle(row) for row in rows]
+
+    def delete_topic_lifecycle(self, user_id: int, thread_id: int) -> None:
+        """Delete one persisted topic lifecycle record."""
+        with self._connect() as connection:
+            connection.execute(
+                "DELETE FROM topic_lifecycle WHERE user_id = ? AND thread_id = ?",
+                (user_id, thread_id),
             )

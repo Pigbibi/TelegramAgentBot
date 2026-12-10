@@ -8,6 +8,9 @@ See root [AGENTS.md](../../AGENTS.md) for repository-wide rules, commit format, 
 - Leaf routing and profile helpers ([browser_routing.py](browser_routing.py), [profile_helpers.py](profile_helpers.py), [agent_profile.py](agent_profile.py), [output_mode.py](output_mode.py)): Pure normalization, root/path routing, and profile option resolution. These modules must stay free of `bot.py` imports and Telegram handler state mutations.
 - `handlers/`: Telegram UI keyboard builders, message queue/sender utilities, status polling, and topic cleanup helpers.
 - `backends/`: `AgentBackend` and `AgentBrowser` protocols, plugin registry, and backend implementations.
+- `providers/`: Per-CLI `AgentProvider` adapters and registry (Codex, Claude Code, Cursor Agent, Antigravity) encapsulating launch/resume/permission/login semantics.
+- `transports/`: Structured non-scraping CLI transports (`StreamJsonTransport` for NDJSON `stream-json`, `JsonRpcStdioClient` for ACP / `app-server`).
+- `topic_lifecycle.py` & `durable_state.py`: Explicit topic lifecycle finite state machine and unified SQLite state document persistence.
 
 ## Backward-Compatible Re-exports
 

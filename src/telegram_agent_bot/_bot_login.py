@@ -42,6 +42,7 @@ from telegram_agent_bot._bot_helpers import (
     _get_thread_id,
     is_user_allowed,
 )
+from telegram_agent_bot.providers import get_provider
 
 
 def _requested_agent_type(agent_type: str | None = None) -> str:
@@ -51,39 +52,21 @@ def _requested_agent_type(agent_type: str | None = None) -> str:
 
 
 def _agent_command_name(agent_type: str, action: str) -> str:
-    prefix = {
-        _b("AGENT_CLAUDE", AGENT_CLAUDE): "claude",
-        _b("AGENT_CLAUDE_OFFICIAL", AGENT_CLAUDE_OFFICIAL): "claude",
-        _b("AGENT_CURSOR", AGENT_CURSOR): "cursor",
-        _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY): "antigravity",
-    }.get(agent_type, "codex")
-    return f"/{prefix}{action}"
+    return get_provider(agent_type).login_command_name(action)
 
 
 def _agent_login_executable(agent_type: str | None = None) -> str:
     """Return the agent executable to use for device login.
 
     Supports Codex (``codex login``), Claude Code (``claude auth login``),
-    and Cursor Agent (``agent login``).
+    Cursor Agent (``agent login``), and Antigravity (``agy``).
     """
     selected_agent = _b("_requested_agent_type", _requested_agent_type)(agent_type)
+    provider = get_provider(selected_agent)
     if agent_type is None:
         command = _b("config", config).codex_command
-    elif selected_agent in {
-        _b("AGENT_CLAUDE", AGENT_CLAUDE),
-        _b("AGENT_CLAUDE_OFFICIAL", AGENT_CLAUDE_OFFICIAL),
-    }:
-        command = _b("config", config).claude_command
-    elif selected_agent == _b("AGENT_CURSOR", AGENT_CURSOR):
-        command = _b("config", config).cursor_command
-    elif selected_agent == _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY):
-        command = getattr(_b("config", config), "antigravity_command", "agy")
     else:
-        command = getattr(
-            _b("config", config),
-            "codex_cli_command",
-            _b("config", config).codex_command,
-        )
+        command = provider.configured_command(_b("config", config))
     try:
         command_parts = _b("shlex", shlex).split(command)
     except ValueError:
@@ -94,12 +77,7 @@ def _agent_login_executable(agent_type: str | None = None) -> str:
         if sep and name.isidentifier():
             continue
         return _b("shutil", shutil).which(part) or part
-    default = {
-        _b("AGENT_CLAUDE", AGENT_CLAUDE): "claude",
-        _b("AGENT_CLAUDE_OFFICIAL", AGENT_CLAUDE_OFFICIAL): "claude",
-        _b("AGENT_CURSOR", AGENT_CURSOR): "agent",
-        _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY): "agy",
-    }.get(selected_agent, "codex")
+    default = provider.capabilities.cli_default_command
     return _b("shutil", shutil).which(default) or default
 
 
@@ -107,14 +85,7 @@ def _agent_login_args(agent_type: str | None = None) -> list[str]:
     """Return the argv used to start an interactive agent login."""
     selected_agent = _b("_requested_agent_type", _requested_agent_type)(agent_type)
     executable = _b("_agent_login_executable", _agent_login_executable)(agent_type)
-    if selected_agent in {
-        _b("AGENT_CLAUDE", AGENT_CLAUDE),
-        _b("AGENT_CLAUDE_OFFICIAL", AGENT_CLAUDE_OFFICIAL),
-    }:
-        return [executable, "auth", "login"]
-    if selected_agent == _b("AGENT_CURSOR", AGENT_CURSOR):
-        return [executable, "login"]
-    return [executable, "login", "--device-auth"]
+    return get_provider(selected_agent).login_args(executable)
 
 
 def _extract_device_login_details(output: str) -> tuple[str | None, str | None]:
