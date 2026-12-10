@@ -55,10 +55,13 @@ class MonitorState:
         """Load state from SQLite when bound, or from the legacy JSON file."""
         data: dict[str, Any] | None = None
         if self.durable_store is not None:
-            data = self.durable_store.load_state_document(
-                "monitor_state",
-                fallback_path=self.state_file,
-            )
+            try:
+                data = self.durable_store.load_state_document(
+                    "monitor_state",
+                    fallback_path=self.state_file,
+                )
+            except Exception as e:
+                logger.warning("Failed to load monitor state from SQLite: %s", e)
         if data is None:
             if not self.state_file.exists():
                 logger.debug(f"State file does not exist: {self.state_file}")
@@ -93,14 +96,17 @@ class MonitorState:
             }
         }
 
+        durable_ok = True
         if self.durable_store is not None:
             try:
                 self.durable_store.save_state_document("monitor_state", data)
             except Exception as e:
+                durable_ok = False
                 logger.warning("Failed to save monitor state to SQLite: %s", e)
         try:
             atomic_write_json(self.state_file, data)
-            self._dirty = False
+            if durable_ok:
+                self._dirty = False
             logger.debug(
                 "Saved %d tracked sessions to state", len(self.tracked_sessions)
             )

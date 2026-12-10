@@ -6,7 +6,10 @@ import asyncio
 from collections.abc import Sequence
 import contextlib
 import json
+import os
 from typing import Any
+
+from ..config import SENSITIVE_ENV_VARS
 
 
 class JsonRpcError(RuntimeError):
@@ -35,12 +38,18 @@ class JsonRpcStdioClient:
         """Spawn the stdio server process and begin reading messages."""
         if self._process is not None:
             return
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in SENSITIVE_ENV_VARS
+        }
         self._process = await asyncio.create_subprocess_exec(
             *self._argv,
             cwd=self._cwd,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            env=env,
         )
         self._reader_task = asyncio.create_task(self._read_loop())
 
@@ -58,22 +67,25 @@ class JsonRpcStdioClient:
                 if not isinstance(message, dict):
                     continue
                 msg_id = message.get("id")
-                if isinstance(msg_id, int) and msg_id in self._pending:
-                    future = self._pending.pop(msg_id)
-                    if not future.done():
-                        if "error" in message and isinstance(message["error"], dict):
-                            err = message["error"]
-                            future.set_exception(
-                                JsonRpcError(
-                                    int(err.get("code", -1)),
-                                    str(err.get("message", "Unknown error")),
-                                    err.get("data"),
+                if msg_id is not None:
+                    if isinstance(msg_id, int) and msg_id in self._pending:
+                        future = self._pending.pop(msg_id)
+                        if not future.done():
+                            if "error" in message and isinstance(
+                                message["error"], dict
+                            ):
+                                err = message["error"]
+                                future.set_exception(
+                                    JsonRpcError(
+                                        int(err.get("code", -1)),
+                                        str(err.get("message", "Unknown error")),
+                                        err.get("data"),
+                                    )
                                 )
-                            )
-                        else:
-                            future.set_result(message.get("result"))
-                else:
-                    await self.notifications.put(message)
+                            else:
+                                future.set_result(message.get("result"))
+                    continue
+                await self.notifications.put(message)
         finally:
             for future in self._pending.values():
                 if not future.done():
@@ -104,7 +116,10 @@ class JsonRpcStdioClient:
             payload["params"] = params
         self._process.stdin.write((json.dumps(payload) + "\n").encode("utf-8"))
         await self._process.stdin.drain()
-        return await asyncio.wait_for(future, timeout=timeout)
+        try:
+            return await asyncio.wait_for(future, timeout=timeout)
+        finally:
+            self._pending.pop(req_id, None)
 
     async def notify(self, method: str, params: dict[str, Any] | None = None) -> None:
         """Send a one-way JSON-RPC notification."""
@@ -130,4 +145,6 @@ class JsonRpcStdioClient:
                     await asyncio.wait_for(self._process.wait(), timeout=2.0)
                 except (TimeoutError, ProcessLookupError):
                     self._process.kill()
+                    with contextlib.suppress(ProcessLookupError):
+                        await self._process.wait()
             self._process = None

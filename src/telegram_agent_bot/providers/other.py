@@ -41,6 +41,9 @@ class AntigravityProvider(AgentProvider):
     def default_permission(self, cfg: Any) -> str:
         return str(getattr(cfg, "antigravity_permission_mode", PERMISSION_ASK))
 
+    def login_args(self, executable: str) -> list[str]:
+        return [executable, "login", "--device-auth"]
+
 
 CURSOR_PROVIDER = CursorProvider(
     agent_type=AGENT_CURSOR,

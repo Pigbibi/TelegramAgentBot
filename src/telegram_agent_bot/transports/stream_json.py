@@ -8,12 +8,20 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+import contextlib
 import json
+import os
 import shlex
 import shutil
 from typing import Any
 
-from ..agent_profile import AGENT_ANTIGRAVITY, AgentProfile, PERMISSION_FULL
+from ..agent_profile import (
+    AGENT_ANTIGRAVITY,
+    AgentProfile,
+    PERMISSION_ASK,
+    PERMISSION_FULL,
+)
+from ..config import SENSITIVE_ENV_VARS
 from ..providers import get_provider
 from .base import AgentEvent, AgentEventKind
 
@@ -45,7 +53,10 @@ def parse_stream_json_line(
 
     if event_type == "error" or status == "ERROR" or data.get("is_error") is True:
         message = str(
-            data.get("error") or data.get("message") or "Agent turn failed."
+            data.get("error")
+            or data.get("message")
+            or data.get("result")
+            or "Agent turn failed."
         ).strip()
         return [
             AgentEvent(
@@ -140,7 +151,8 @@ class StreamJsonTransport:
 
     def build_argv(self, prompt: str, *, session_id: str = "") -> list[str]:
         """Build the subprocess argv for one headless stream-json turn."""
-        parts = shlex.split(self._base_command)
+        cleaned_command = self._provider.strip_permission_options(self._base_command)
+        parts = shlex.split(cleaned_command)
         if not parts:
             parts = [self._provider.capabilities.cli_default_command]
         resolved = shutil.which(parts[0])
@@ -151,7 +163,10 @@ class StreamJsonTransport:
             argv.extend(["--model", self.profile.model])
         if self.profile.reasoning_effort and self._provider.effort_flag:
             argv.extend([self._provider.effort_flag, self.profile.reasoning_effort])
-        if (
+        if self.profile.permission_mode == PERMISSION_ASK:
+            if self._provider.ask_permission_args:
+                argv.extend(shlex.split(self._provider.ask_permission_args))
+        elif (
             self.profile.permission_mode == PERMISSION_FULL
             and self._provider.full_permission_flag
         ):
@@ -164,6 +179,14 @@ class StreamJsonTransport:
             )
             argv.extend([flag, session_id])
         return argv
+
+    @staticmethod
+    def _sanitized_env() -> dict[str, str]:
+        return {
+            key: value
+            for key, value in os.environ.items()
+            if key not in SENSITIVE_ENV_VARS
+        }
 
     async def run_turn(
         self,
@@ -179,9 +202,11 @@ class StreamJsonTransport:
             cwd=cwd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=self._sanitized_env(),
         )
         self._process = process
         active_session_id = session_id
+        stderr_task: asyncio.Task[str] | None = None
         try:
             assert process.stdout is not None
             stderr_task = (
@@ -212,6 +237,7 @@ class StreamJsonTransport:
                     yield event
             returncode = await process.wait()
             stderr_text = await stderr_task if stderr_task is not None else ""
+            stderr_task = None
             if returncode != 0:
                 yield AgentEvent(
                     kind=AgentEventKind.ERROR,
@@ -220,6 +246,18 @@ class StreamJsonTransport:
                     error_code=f"exit_{returncode}",
                 )
         finally:
+            if process.returncode is None:
+                process.terminate()
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=2.0)
+                except (TimeoutError, ProcessLookupError):
+                    process.kill()
+                    with contextlib.suppress(ProcessLookupError):
+                        await process.wait()
+            if stderr_task is not None and not stderr_task.done():
+                stderr_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await stderr_task
             self._process = None
 
     @staticmethod

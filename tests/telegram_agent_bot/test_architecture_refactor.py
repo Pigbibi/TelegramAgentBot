@@ -265,3 +265,59 @@ async def test_json_rpc_stdio_client_request_error_and_notification(
             await client.request("fail")
     finally:
         await client.close()
+
+
+async def test_stream_json_permission_stripping_env_scrubbing_and_early_close(
+    tmp_path: Path,
+) -> None:
+    # 1. Strip dangerous base command permission flag & apply ASK safety flags
+    claude_ask = StreamJsonTransport(
+        AgentProfile(agent_type=AGENT_CLAUDE, permission_mode=PERMISSION_ASK),
+        command="claude --dangerously-skip-permissions",
+    )
+    argv = claude_ask.build_argv("hello")
+    assert "--dangerously-skip-permissions" not in argv
+    assert "--permission-mode" in argv
+    assert "default" in argv
+
+    # 2. Subprocess env must scrub SENSITIVE_ENV_VARS and early close must terminate child
+    fake_slow = tmp_path / "fake_slow.py"
+    fake_slow.write_text(
+        "import json, os, time\n"
+        "token_present = 'TELEGRAM_BOT_TOKEN' in os.environ\n"
+        "print(json.dumps({'conversation_id': 'c-env', 'response': f'leaked={token_present}'}), flush=True)\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    transport = StreamJsonTransport(
+        AgentProfile(agent_type=AGENT_ANTIGRAVITY, permission_mode=PERMISSION_ASK),
+        command=f"{sys.executable} {fake_slow}",
+    )
+    stream = transport.run_turn("ping", cwd=str(tmp_path))
+    first = await anext(stream)
+    assert first.text == "leaked=False"
+    await stream.aclose()
+    assert transport._process is None
+
+
+def test_monitor_state_stays_dirty_when_sqlite_save_fails(tmp_path: Path) -> None:
+    class FailingStore:
+        def load_state_document(self, *_args, **_kwargs):
+            raise RuntimeError("db locked")
+
+        def save_state_document(self, *_args, **_kwargs):
+            raise RuntimeError("db locked")
+
+    json_file = tmp_path / "monitor_state.json"
+    state = MonitorState(state_file=json_file, durable_store=FailingStore())
+    state.load()
+    state.update_session(
+        TrackedSession(session_id="s1", file_path="/tmp/s1.jsonl", last_byte_offset=42)
+    )
+    state.save()
+    assert state._dirty is True
+    assert get_provider(AGENT_ANTIGRAVITY).login_args("agy") == [
+        "agy",
+        "login",
+        "--device-auth",
+    ]
