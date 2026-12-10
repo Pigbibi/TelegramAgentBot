@@ -36,11 +36,11 @@ from .agent_profile import (
     AGENT_CURSOR,
     AgentProfile,
     PERMISSION_ASK,
-    PERMISSION_FULL,
     agent_capabilities,
     normalize_agent_type,
 )
 from .config import SENSITIVE_ENV_VARS, config
+from .providers import get_provider
 
 logger = logging.getLogger(__name__)
 
@@ -162,30 +162,7 @@ def _first_command_executable(parts: list[str]) -> str:
 
 def _strip_agent_permission_options(command: str, agent_type: str) -> str:
     """Remove configured permission flags before applying a topic profile."""
-    value_options, boolean_options = _AGENT_PERMISSION_OPTIONS.get(agent_type, ((), ()))
-    parts = shlex.split(command)
-    cleaned: list[str] = []
-    index = 0
-    changed = False
-    while index < len(parts):
-        part = parts[index]
-        if part in value_options:
-            changed = True
-            index += 1
-            if index < len(parts) and not parts[index].startswith("-"):
-                index += 1
-            continue
-        if part.startswith(tuple(f"{option}=" for option in value_options)):
-            changed = True
-            index += 1
-            continue
-        if part in boolean_options:
-            changed = True
-            index += 1
-            continue
-        cleaned.append(part)
-        index += 1
-    return shlex.join(cleaned) if changed else command
+    return get_provider(agent_type).strip_permission_options(command)
 
 
 def _agent_command_for_launch(
@@ -199,53 +176,11 @@ def _agent_command_for_launch(
     Supports Codex, Claude Code, Cursor Agent, and Antigravity CLIs.
     """
     profile = profile or AgentProfile(agent_type=config.agent_type)
-    codex_command = getattr(config, "codex_cli_command", config.codex_command)
-    configured_command = {
-        AGENT_CLAUDE: config.claude_command,
-        AGENT_CLAUDE_OFFICIAL: config.claude_command,
-        AGENT_CURSOR: config.cursor_command,
-        AGENT_ANTIGRAVITY: getattr(config, "antigravity_command", "agy"),
-    }.get(profile.agent_type, codex_command)
-    cmd = command_override or configured_command
-    cmd = _strip_agent_permission_options(cmd, profile.agent_type)
-    if profile.model:
-        cmd = f"{cmd} --model {shlex.quote(profile.model)}"
-    if (
-        profile.agent_type in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL, AGENT_ANTIGRAVITY}
-        and profile.reasoning_effort
-    ):
-        cmd = f"{cmd} --effort {shlex.quote(profile.reasoning_effort)}"
-    elif profile.reasoning_effort:
-        if profile.agent_type == AGENT_CODEX:
-            cmd = f'{cmd} -c model_reasoning_effort="{profile.reasoning_effort}"'
-    if profile.permission_mode == PERMISSION_ASK:
-        cmd = cmd.strip()
-
-    if profile.permission_mode == PERMISSION_FULL:
-        if profile.agent_type == AGENT_CODEX:
-            if "--dangerously-bypass-approvals-and-sandbox" not in cmd.split():
-                cmd = f"{cmd} --dangerously-bypass-approvals-and-sandbox"
-        elif profile.agent_type in {
-            AGENT_CLAUDE,
-            AGENT_CLAUDE_OFFICIAL,
-            AGENT_ANTIGRAVITY,
-        }:
-            if "--dangerously-skip-permissions" not in cmd.split():
-                cmd = f"{cmd} --dangerously-skip-permissions"
-        elif profile.agent_type == AGENT_CURSOR:
-            if "--force" not in cmd.split():
-                cmd = f"{cmd} --force"
-    elif (
-        profile.permission_mode == PERMISSION_ASK and profile.agent_type == AGENT_CODEX
-    ):
-        # Explicitly override a VPS-wide full-access Codex config for sessions
-        # where the Telegram user keeps the safer per-session default.
-        cmd = f"{cmd} --sandbox workspace-write --ask-for-approval on-request"
-    elif profile.permission_mode == PERMISSION_ASK and profile.agent_type in {
-        AGENT_CLAUDE,
-        AGENT_CLAUDE_OFFICIAL,
-    }:
-        cmd = f"{cmd} --permission-mode default"
+    provider = get_provider(profile.agent_type)
+    cmd = provider.apply_profile_flags(
+        command_override or provider.configured_command(config),
+        profile,
+    )
     if profile.agent_type == AGENT_CLAUDE:
         limits = []
         for name, default in (
@@ -1117,11 +1052,9 @@ class TmuxManager:
                         )
                         if resume_session_id:
                             resume_target = _resume_target_id(resume_session_id)
-                            resume_arg = shlex.quote(resume_target)
-                            resume_flag = agent_capabilities(
-                                profile.agent_type
-                            ).resume_flag
-                            cmd = f"{cmd} {resume_flag} {resume_arg}"
+                            cmd = get_provider(profile.agent_type).append_resume_args(
+                                cmd, resume_target
+                            )
                         if account_name:
                             capabilities = agent_capabilities(profile.agent_type)
                             if not capabilities.supports_account_snapshots:
