@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from telegram import User
 
+from telegram_agent_bot.providers import get_provider
 from telegram_agent_bot._bot_shared import (
-    AGENT_ANTIGRAVITY,
-    AGENT_CLAUDE,
-    AGENT_CLAUDE_OFFICIAL,
     AGENT_CODEX,
-    AGENT_CURSOR,
     AgentProfile,
     AgentTarget,
     Any,
@@ -1046,19 +1043,8 @@ async def _create_and_bind_window(
     normalized_agent = _b("normalize_agent_type", normalize_agent_type)(
         agent_type or _b("config", config).agent_type
     )
-    default_effort = (
-        _b("config", config).claude_reasoning_effort
-        if normalized_agent
-        in {
-            _b("AGENT_CLAUDE", AGENT_CLAUDE),
-            _b("AGENT_CLAUDE_OFFICIAL", AGENT_CLAUDE_OFFICIAL),
-        }
-        else _b("config", config).codex_reasoning_effort
-        if normalized_agent == _b("AGENT_CODEX", AGENT_CODEX)
-        else getattr(_b("config", config), "antigravity_reasoning_effort", "medium")
-        if normalized_agent == _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY)
-        else ""
-    )
+    provider = get_provider(normalized_agent)
+    default_effort = provider.default_effort(_b("config", config))
     profile = _b("AgentProfile", AgentProfile)(
         agent_type=normalized_agent,
         model=model,
@@ -1068,11 +1054,7 @@ async def _create_and_bind_window(
     )
     launch_account = (
         None
-        if profile.agent_type
-        in {
-            _b("AGENT_CURSOR", AGENT_CURSOR),
-            _b("AGENT_ANTIGRAVITY", AGENT_ANTIGRAVITY),
-        }
+        if not provider.capabilities.supports_account_snapshots
         else account_name
         or _b("get_default_account_name", get_default_account_name)(profile.agent_type)
     )

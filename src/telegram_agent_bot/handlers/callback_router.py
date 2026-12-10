@@ -19,15 +19,12 @@ from telegram import CallbackQuery, InputMediaDocument, Update, User
 from telegram.ext import ContextTypes
 
 from ..agent_profile import (
-    AGENT_ANTIGRAVITY,
-    AGENT_CLAUDE,
-    AGENT_CLAUDE_OFFICIAL,
-    AGENT_CODEX,
     AGENT_CURSOR,
     AgentProfile,
     normalize_agent_type,
     normalize_effort,
 )
+from ..providers import get_provider
 from ..output_mode import normalize_output_mode, output_mode_label
 from .callback_data import (
     CB_ASK_DOWN,
@@ -278,13 +275,7 @@ async def handle_root_cancel(ctx: CallbackContext) -> None:
 
 
 def _configured_effort(deps: Any, agent_type: str) -> str:
-    if agent_type in {AGENT_CLAUDE, AGENT_CLAUDE_OFFICIAL}:
-        return deps.config.claude_reasoning_effort
-    if agent_type == AGENT_CODEX:
-        return deps.config.codex_reasoning_effort
-    if agent_type == AGENT_ANTIGRAVITY:
-        return getattr(deps.config, "antigravity_reasoning_effort", "medium")
-    return ""
+    return get_provider(agent_type).default_effort(deps.config)
 
 
 async def handle_profile_agent(ctx: CallbackContext) -> None:
