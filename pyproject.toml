@@ -25,7 +25,7 @@ local = "telegram_agent_bot.backends.local:LocalTmuxBackend"
 [project.optional-dependencies]
 dev = [
     "pyright>=1.1.0",
-    "pytest>=8.0",
+    "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=6.0",
     "ruff>=0.8.0",
