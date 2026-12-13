@@ -8,43 +8,11 @@ permissions:
 
 jobs:
   ratchet:
-    name: Structural ratchet
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Fetch pinned PrGovernance ratchet scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: CodeGovernanceLab/PrGovernance
-          ref: a91167d933b57e7de8dd4d5093ccecb957f4cbda
-          persist-credentials: false
-
-      - name: Stage ratchet scripts outside workspace
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pr-governance-scripts"
-          cp pr-governance/scripts/file_size_ratchet.py "$RUNNER_TEMP/pr-governance-scripts/"
-          cp pr-governance/scripts/complexity_ratchet.py "$RUNNER_TEMP/pr-governance-scripts/"
-          cp pr-governance/scripts/test_integrity_ratchet.py "$RUNNER_TEMP/pr-governance-scripts/"
-
-      - name: Checkout pull request repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          clean: true
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Run structural ratchets
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          python3 "$RUNNER_TEMP/pr-governance-scripts/file_size_ratchet.py" \
-            --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --max-lines 600
-          python3 "$RUNNER_TEMP/pr-governance-scripts/complexity_ratchet.py" \
-            --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --max-complexity 15
-          python3 "$RUNNER_TEMP/pr-governance-scripts/test_integrity_ratchet.py" \
-            --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA"
+    uses: CodeGovernanceLab/PrGovernance/.github/workflows/reusable-hygiene-and-ratchet.yml@a91167d933b57e7de8dd4d5093ccecb957f4cbda
+    with:
+      max_lines: 600
+      max_complexity: 15
+      run_actionlint: false
+      run_complexity_ratchet: true
+      run_secret_name_check: false
+      run_test_integrity_ratchet: true
