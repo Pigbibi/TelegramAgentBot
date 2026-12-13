@@ -32,10 +32,9 @@ CONVENTIONAL_ANYWHERE = {
     "THIRD_PARTY_NOTICES.md",
     "TRADEMARK.md",
     "CHANGELOG.md",
-    "AGENTS.md",
-    "CLAUDE.md",
+    "AGENTS.md", "CLAUDE.md", "GEMINI.md",
 }
-CONVENTIONAL_ROOT_ONLY = {"CLAUDE.md", "LICENSE"}
+CONVENTIONAL_ROOT_ONLY = {"CLAUDE.md", "GEMINI.md", "LICENSE"}
 
 SKIP_DIRS = {
     ".git", "node_modules", ".venv", "venv", "__pycache__",
