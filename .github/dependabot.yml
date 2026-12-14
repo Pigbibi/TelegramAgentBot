@@ -1,50 +1,136 @@
 version: 2
 updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 2
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      routine-updates:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-  - package-ecosystem: "pip"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 2
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      routine-updates:
-        patterns: ["*"]
-        update-types: ["minor"]
-  - package-ecosystem: pip
-    directory: /.github
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-    commit-message:
-      prefix: chore(deps)
-    groups:
-      routine-updates:
-        patterns:
-        - '*'
-        update-types:
-        - minor
-  - package-ecosystem: pip
-    directory: /plugins/socket_backend
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-    commit-message:
-      prefix: chore(deps)
-    groups:
-      routine-updates:
-        patterns:
-        - '*'
-        update-types:
-        - minor
+- package-ecosystem: github-actions
+  directory: /
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 2
+  commit-message:
+    prefix: chore(deps)
+  groups:
+    routine-updates:
+      patterns:
+      - '*'
+- package-ecosystem: pip
+  directory: /
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 2
+  commit-message:
+    prefix: chore(deps)
+  groups:
+    routine-updates:
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
+    dev-dependencies:
+      dependency-type: development
+      update-types:
+      - minor
+      - patch
+  ignore:
+  - dependency-name: pytest*
+    update-types:
+    - version-update:semver-major
+  - dependency-name: ruff
+    update-types:
+    - version-update:semver-major
+  - dependency-name: mypy
+    update-types:
+    - version-update:semver-major
+  - dependency-name: coverage
+    update-types:
+    - version-update:semver-major
+  - dependency-name: black
+    update-types:
+    - version-update:semver-major
+  - dependency-name: flake8
+    update-types:
+    - version-update:semver-major
+  - dependency-name: pre-commit
+    update-types:
+    - version-update:semver-major
+- package-ecosystem: pip
+  directory: /.github
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 2
+  commit-message:
+    prefix: chore(deps)
+  groups:
+    routine-updates:
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
+    dev-dependencies:
+      dependency-type: development
+      update-types:
+      - minor
+      - patch
+  ignore:
+  - dependency-name: pytest*
+    update-types:
+    - version-update:semver-major
+  - dependency-name: ruff
+    update-types:
+    - version-update:semver-major
+  - dependency-name: mypy
+    update-types:
+    - version-update:semver-major
+  - dependency-name: coverage
+    update-types:
+    - version-update:semver-major
+  - dependency-name: black
+    update-types:
+    - version-update:semver-major
+  - dependency-name: flake8
+    update-types:
+    - version-update:semver-major
+  - dependency-name: pre-commit
+    update-types:
+    - version-update:semver-major
+- package-ecosystem: pip
+  directory: /plugins/socket_backend
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 2
+  commit-message:
+    prefix: chore(deps)
+  groups:
+    routine-updates:
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
+    dev-dependencies:
+      dependency-type: development
+      update-types:
+      - minor
+      - patch
+  ignore:
+  - dependency-name: pytest*
+    update-types:
+    - version-update:semver-major
+  - dependency-name: ruff
+    update-types:
+    - version-update:semver-major
+  - dependency-name: mypy
+    update-types:
+    - version-update:semver-major
+  - dependency-name: coverage
+    update-types:
+    - version-update:semver-major
+  - dependency-name: black
+    update-types:
+    - version-update:semver-major
+  - dependency-name: flake8
+    update-types:
+    - version-update:semver-major
+  - dependency-name: pre-commit
+    update-types:
+    - version-update:semver-major
